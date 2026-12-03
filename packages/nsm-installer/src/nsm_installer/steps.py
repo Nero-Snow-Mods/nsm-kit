@@ -446,6 +446,10 @@ def command(ctx, step):
     args = [ctx.fill(a) for a in step["run"]]
     if step.get("trace"):
         args = [args[0], "-m", "nsm_installer.trace", *args[1:]]
+    if getattr(sys, "frozen", False) and step["run"][0] == "{python}":
+        # packaged, {python} is <Mod>.exe, which reads its first argument as a command (nsm_installer.launch): a script
+        # or -m goes through `run`
+        args = [args[0], "run", *args[1:]]
     if not os.path.isabs(args[0]) and (ctx.product.root / args[0]).is_file():
         args[0] = str(ctx.product.root / args[0])
     return args

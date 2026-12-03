@@ -6,6 +6,7 @@ from REmix's tools/release/app.py (REmix main 8dc7f3cf); the product file in app
     <Mod>.exe status | install ... | uninstall ...     # the engine's command line (nsm-install), same options: output
                                                        # goes to the terminal it was started from, or to pipes
     <Mod>.exe run <script.py> [args]            # one of the mod's scripts (a build step, DESIGN #2), relative to app/
+    <Mod>.exe run -m <module> [args]            # a module in lib/ or app/ (a traced build step: -m nsm_installer.trace)
 
 A first argument starting with "-" is Python's own option (read before sitecustomize), so no command starts with one.
 The exe has no console of its own: started from a terminal it writes to that one; every program it starts gets no
@@ -32,6 +33,21 @@ def run(script, args):
     sys.path.insert(0, str(Path(script).parent))
     try:
         runpy.run_path(str(script), run_name="__main__")
+    except SystemExit as e:
+        code = e.code
+        if isinstance(code, str):
+            print(code, file=sys.stderr)
+            return 1
+        return code or 0
+    return 0
+
+
+def run_module(name, args, root):
+    """python -m name args, with app/ on the path (as a script's folder is for run)."""
+    sys.argv = [name] + list(args)
+    sys.path.insert(0, str(root))
+    try:
+        runpy.run_module(name, run_name="__main__", alter_sys=True)
     except SystemExit as e:
         code = e.code
         if isinstance(code, str):
@@ -102,9 +118,11 @@ def main(args=None):
     if (root / "nsm-product.json").is_file():
         os.environ.setdefault("NSM_PRODUCT", str(root / "nsm-product.json"))
     if args[:1] == ["run"]:
-        if len(args) < 2:
-            print(f"usage: {Path(sys.executable).name} run <script.py> [args]", file=sys.stderr)
+        if len(args) < 2 or (args[1] == "-m" and len(args) < 3):
+            print(f"usage: {Path(sys.executable).name} run <script.py> | -m <module> [args]", file=sys.stderr)
             return 2
+        if args[1] == "-m":
+            return run_module(args[2], args[3:], root)
         script = Path(args[1])
         return run(script if script.is_absolute() else root / script, args[2:])
     if args:

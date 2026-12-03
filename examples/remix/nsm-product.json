@@ -50,6 +50,37 @@
  "ownFolders": ["natives/stm/_REmix", "natives/stm/streaming/_REmix", "reframework/data/remix"],
  "index": {"path": "reframework/data/remix/packs.json"},
  "playerData": ["reframework/data/remix", "reframework/data/remix_recon"],
+ "package": {
+  "exe": "REmix",
+  "files": ["src/converter", "src/installer", "src/native", "src/profiles", "src/schemas", "src/re4/autorun",
+            "src/engine/autorun", "sheets", "tools/build", "tools/recon/motion_check.py", "LICENSE"],
+  "inHouse": ["docs/**", "CLAUDE.md", "**/README.md", ".claude/**", ".github/**", "tools/test/**", "tools/check/**",
+              "sheets/remix/test_*", "src/native/remix_*",
+              "sheets/remix/conversions.json", "sheets/remix/mercenaries.json", "sheets/remix/encounters.json",
+              "sheets/remix/placements.json", "sheets/remix/soundroles.json", "sheets/re9/assets.json"],
+  "onlyUsed": ["tools/build"],
+  "packFiles": ["src/profiles/{unit}.json", "sheets/{unit}/**"],
+  "requirements": "tools/release/requirements.txt",
+  "check": [["{python}", "tools/build/get_upscaler.py", "--check"], ["{python}", "tools/build/get_audio_tools.py", "--check"],
+            ["{python}", "tools/build/build_native.py", "--check"]],
+  "add": [
+   {"from": "cache/tools/realesrgan", "to": "third_party/realesrgan", "credit": "Real-ESRGAN (ncnn-vulkan)",
+    "note": "include: get_upscaler.py's KEEP list"},
+   {"from": "tools/release/third_party/realesrgan", "to": "third_party/realesrgan", "credit": "Real-ESRGAN (ncnn-vulkan)"},
+   {"from": "cache/tools/vgmstream", "to": "third_party/vgmstream", "credit": "vgmstream",
+    "note": "include: get_audio_tools.py's TOOLS keep list"},
+   {"from": "tools/release/third_party/vgmstream", "to": "third_party/vgmstream", "credit": "vgmstream"},
+   {"from": "cache/tools/opus", "to": "third_party/opus", "credit": "opusenc (opus-tools)"}
+  ],
+  "keepNotes": ["src/schemas/**"],
+  "privateWords": "tools/check/private_words.json",
+  "binaries": ["src/native/bin/*.dll"],
+  "notice": "tools/release/notice.txt",
+  "export": {"files": ["tools/release/requirements.txt", "tools/release/third_party", "tools/build/get_upscaler.py",
+                       "tools/build/get_audio_tools.py", "tools/build/build_native.py", "src/native"],
+             "public": "tools/release/public",
+             "keepComments": ["src/native/*.c", "src/native/*.cpp", "src/native/*.h", "src/native/*.hlsl"]}
+ },
  "credits": [
   {"name": "REFramework", "what": "The mod loader REmix runs in, from the player's own download", "license": "MIT",
    "url": "https://github.com/praydog/REFramework"},
@@ -61,5 +92,5 @@
    "license": "BSD; libopus BSD-3-Clause", "url": "https://opus-codec.org"},
   {"name": "bc7enc", "what": "BC7 texture encoder in REmix's native helpers", "license": "MIT"}
  ],
- "notes": "An example made from REmix main 8dc7f3cf (src/installer/units.json, src/profiles/, sheets/remix/id_bands.json); REmix's own copy replaces it when it adopts nsm-installer (Nero-Snow-Mods/resident-evil-remix#2078). Paths are relative to REmix's repo root. The window's text and logo come with issue #3; the build steps (docs/build-steps.md) with REmix's own copy, from its profiles' recipes."
+ "notes": "An example made from REmix main 8dc7f3cf (src/installer/units.json, src/profiles/, sheets/remix/id_bands.json); REmix's own copy replaces it when it adopts nsm-installer (Nero-Snow-Mods/resident-evil-remix#2078). Paths are relative to REmix's repo root. The package section is REmix's tools/release/package.py lists as data (issue #4; its getters' --check, its notice.txt and private_words.json are REmix's to add when it adopts this). The window's text and logo come with issue #3; the build steps (docs/build-steps.md) with REmix's own copy, from its profiles' recipes."
 }
