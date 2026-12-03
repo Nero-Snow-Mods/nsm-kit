@@ -98,3 +98,18 @@ def test_steam_art(world, monkeypatch):
     monkeypatch.setattr(games, "steam_roots", lambda: [steam])
     assert games.steam_art({"steamAppId": 77}) == pic
     assert games.steam_art({"steamAppId": 78}) is None and games.steam_art({}) is None
+
+
+def test_status_offers_locate_only_for_missing_games(world):
+    """Every game not found, the target too, gets Locate... in the window; a found one doesn't (DESIGN #14)."""
+    w = world
+    s = engine.status(w.product, build=w.build, sources=[f"p1={w.src1}"])
+    g = s["games"]
+    assert g["tgt"]["role"] == "target" and g["tgt"]["locate"] and not g["tgt"]["found"]
+    assert g["src1"]["found"] and not g["src1"]["locate"] and g["src1"]["via"] == "given"
+    assert g["src2"]["role"] == "source" and g["src2"]["locate"]
+    engine.locate(w.product, "tgt", w.game)
+    engine.locate(w.product, "src2", w.src2)
+    g = engine.status(w.product, build=w.build)["games"]
+    assert not g["tgt"]["locate"] and g["tgt"]["via"] == "picked" and not g["src2"]["locate"]
+    assert g["src1"]["locate"]           # nothing given or picked for it now

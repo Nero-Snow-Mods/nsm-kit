@@ -507,6 +507,8 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
            "core": {"id": product.core.id, "alone": product.core.d.get("alone", True)},
            "units": [], "problems": []}
     game = Game(result["path"], product) if result["found"] else None
+    given_all = _sources(sources, [p.id for p in product.units()[1:]], product.packs) if sources else {}
+    out["games"] = _games_status(product, {product.target: result}, given_all)
     if game is None:
         out["problems"].append(not_found_message(product, result).replace(" Nothing was written.", ""))
     if product.reframework:
@@ -543,6 +545,21 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
             out["units"].append(_unit_status(game, u, m, quick, out["problems"]))
     if game:
         _game_problems(product, game, present, out)
+    return out
+
+
+def _games_status(product, known, given):
+    """Every game of the product, found or not (DESIGN #14): the window shows Locate... for each with "locate": true,
+    the target game and any pack's source game alike (an unusual folder, another store)."""
+    out = {}
+    for gid, g in product.games.items():
+        pack = next((p.id for p in product.packs.values() if p.source_game == gid and p.id in given), None)
+        r = known.get(gid) or games.find(product, gid, given.get(pack) if pack else None)
+        art = games.steam_art(g)
+        out[gid] = {"title": g["name"], "role": "target" if gid == product.target else "source",
+                    "found": r["found"], "path": str(r["path"]) if r["found"] else None, "via": r["via"],
+                    "tried": r["tried"], "art": str(art) if art else None, "storeUrl": g.get("storeUrl"),
+                    "locate": not r["found"]}
     return out
 
 

@@ -12,9 +12,10 @@ settings.json`, `--forget` drops it); else the game's `steamAppId` in every Stea
 (`%PROGRAMDATA%\Epic\EpicGamesLauncher\Data\Manifests\*.item`, `AppName` or `MainGameAppName`); else the product's
 `folders`. Each result says how it was found (`via`) and where it looked (`tried`), which `status` and refusals show.
 Steam's header picture comes from Steam's own cache, never shipped; a game never installed has none (the window's
-placeholder, issue #3). Decided 2026-12-03 (SpeakingJake, issue #5).
+placeholder, issue #3). **Every game not found gets Locate...** (SpeakingJake 2026-12-03): the target game and each pack's source game alike, for an unusual folder or a store we don't search; `status` lists every game in `games` with `locate: true` only when it wasn't found. The searches stay the default; a found game shows no button. Decided 2026-12-03 (SpeakingJake, issue #5).
 
 ## Rejected
+- **Locate... on every game, found or not:** a found game needs no choice; a player with two copies can still pick one with `nsm-install locate`.
 - **The pick last, as the issue first listed it:** a player who picked a folder did so on purpose (a second, modding
   copy); the stores would win over that choice. A pick that no longer holds the exe falls through to the stores.
 - **REmix's `defaultInstall` first:** Steam's default folder is found through Steam anyway; a product that needs a
