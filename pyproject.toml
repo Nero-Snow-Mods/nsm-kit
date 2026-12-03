@@ -18,4 +18,4 @@ nsm-installer = { workspace = true }
 dev = ["pytest>=8"]
 
 [tool.pytest.ini_options]
-testpaths = ["packages"]
+testpaths = ["packages", "tools"]

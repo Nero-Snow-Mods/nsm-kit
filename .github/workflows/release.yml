@@ -1,0 +1,35 @@
+# A package release (DESIGN #6, #7, #16): push a tag <package>-v<x.y.z> on main. Checks the tag against the
+# package's pyproject.toml version and CHANGELOG.md, runs the tests, and makes the GitHub release with that
+# CHANGELOG section as its notes.
+name: release
+on:
+  push:
+    tags: ["*-v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --all-packages
+      - name: The tag is on main
+        shell: bash
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+      - name: The tag matches the package's version and changelog
+        run: uv run python tools/release_check.py "${{ github.ref_name }}" --notes "${{ runner.temp }}/notes.md"
+      - run: uv run pytest
+      - name: GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
