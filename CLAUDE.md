@@ -16,6 +16,11 @@ Instructions for any Claude working in nsm-kit (SpeakingJake's or JungleJim911's
    Move the issue to `In progress` when you start.
 3. **A PR merges when** `uv run pytest` and CI pass, and, for a change players see (the window, install behaviour),
    after one real install / uninstall run in a game through a mod that uses it, said in the PR.
+   **Finishing is merging: the Claude doing the work merges it, unasked.** Once those hold, mark the PR ready
+   (`gh pr ready`), merge it (`gh pr merge --merge --delete-branch`), move the issue to `Done`, and switch the
+   checkout back to an up-to-date `main`. A task prompt's "stop when tests and CI pass" means stop *after* this merge.
+   Don't merge only when the PR still needs the install run (move the issue to `Needs playtest` and say so), or the
+   person said not to merge.
 4. Decisions go in `docs/design/NNN-<slug>.md` (frontmatter `number`, `title`, `status`; a "Rejected" and a "Why"
    section) and a row in `docs/design/INDEX.md`.
 5. **Releases (DESIGN #6, #7, #16):** in the PR, bump the package's `version` in its `pyproject.toml` and add its
