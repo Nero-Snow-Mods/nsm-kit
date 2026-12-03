@@ -1,0 +1,40 @@
+# The installer window
+
+Every mod's window is the same page and server (`nsm_installer.window`, DESIGN #4, #17), branded by its
+`nsm-product.json`: name and logo in the header, `theme` colours, `links` in the header, every label from `text`
+(defaults: [`window/text.json`](../packages/nsm-installer/src/nsm_installer/window/text.json)), and a Credits screen from
+`credits`. Nero Snow Mods' name is at the bottom of every window.
+
+```
+nsm-window --product path/to/nsm-product.json [--dev]     # from a checkout or a mod's dev script
+nsm-window --check out.json                               # draw it in headless Edge, write what it shows
+<Mod>.exe                                                 # packaged (issue #4): no arguments opens the window
+```
+
+## What it shows
+- **The game**: Steam's picture from this PC's Steam cache (never shipped), the folder, Found / Running. Not on this PC:
+  the title, a placeholder for the picture, "isn't installed on this PC" and **Locate...**, the only thing that can be
+  pressed; nothing installs until the game is found. Locate... is `nsm-install locate`, remembered for later starts.
+- **REFramework** (when the product uses it): installed, too old or missing; Get REFramework opens its page in the
+  browser, and the installer puts it in from the player's download.
+- **The core**, with a checkbox when `core.alone` is true; **packs**, each with its source game (Locate... when that
+  isn't found, and then it can't be picked), what it holds (`contents`, labelled `text["contents.<kind>"]`), installed
+  / update ready / built.
+- **Space**: the build folder and its drive's free space, Remove everything (`uninstall all --purge`).
+- **Progress** of a run (`--events`), Cancel, and the log (Copy log).
+
+## How it runs
+A server on `127.0.0.1` at a port Windows picks, shown in an Edge `--app` window (the default browser without Edge).
+Only our page can call it: the run's key in its address and every call's `X-NSM-Key` header, our own `Host`, our own
+`Origin` when the browser sends one, and only the calls in `Api.CALLS`; `open` takes a name we know, never an address.
+Every action is `nsm-install` (or the packaged exe given commands) run hidden; the page asks `/api/_poll` for what
+happens, and 20 s after it stops asking (the window closed) a running install is cancelled and the program ends.
+Started again, it brings the open window to the front (`%TEMP%\nsm-<id>-window.json`).
+
+## Packaged
+`packaged/sitecustomize.py` goes at the top of the embeddable Python package (issue #4), with `pythonw.exe` renamed to
+the mod's name and its files, `nsm-product.json` included, in `app/` beside it; the `._pth` puts `nsm_installer` on
+the path. It hands every start to `nsm_installer.launch`: no arguments, the window; a command, `nsm-install`;
+`run <script>`, a script of the mod's (relative to `app/`). REmix's traps for the packaged window (a first argument
+starting with `-` is Python's; the exe has no console; test it as a new player) are in REmix's
+`docs/wiki/remix/workflow/installer-window.md`.

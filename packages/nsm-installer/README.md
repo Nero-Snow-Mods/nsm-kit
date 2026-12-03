@@ -12,8 +12,9 @@ Parts (each an issue):
 - **Build-step runner** (done, #2; DESIGN #15): runs a unit's build steps as programs, reads their `@@nsm {...}`
   progress lines, weights the progress bar by measured times, reruns only steps whose inputs changed, cancels, and
   never installs a half build: [docs/build-steps.md](../../docs/build-steps.md).
-- **Window:** a local web page in an Edge app window; theme, text and credits from the product file, Nero Snow Mods
-  branding.
+- **Window** (#3; DESIGN #17): a local web page in an Edge app window, `nsm-window`; theme, text, links and credits
+  from the product file, Nero Snow Mods' name; a game not installed shows Locate... and nothing installs:
+  [docs/window.md](../../docs/window.md).
 - **Packager:** the portable zip (embedded Python, the mod's files, its build-step programs, credits).
 - **Finding games:** Steam libraries, Epic, and a manual folder pick.
 - **`nsm-pins`** (done, #6; DESIGN #7, #16): compares a mod's pinned nsm-kit tags with the latest and prints the
@@ -24,4 +25,5 @@ Configured by the mod's `nsm-product.json` (identity and theme, target game, REF
 text, credits): data only, no code hooks (DESIGN #8).
 
 Moved from Resident Evil REmix's installer at REmix main `8dc7f3cf` (`src/installer/remix_install/`,
-`tools/release/install.py`, `tools/check/install_cases/`); REmix's git history is not carried (DESIGN #9).
+`tools/release/install.py`, `tools/release/gui.py`, `gui/index.html`, `dialogs.py`, `app.py`,
+`sitecustomize.py`, `tools/check/install_cases/`); REmix's git history is not carried (DESIGN #9).

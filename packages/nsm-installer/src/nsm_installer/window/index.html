@@ -1,0 +1,489 @@
+<!doctype html>
+<!-- The installer window's page (issue #3, DESIGN #4, #8), the same for every mod. nsm_installer/window serves it on
+     127.0.0.1 to an Edge app window and answers its calls (POST /api/<name> with the run's key); every action is the
+     engine's command line run hidden. What happens comes back through /api/_poll. Every label is the product's
+     string table (window/text.json, overridden by the product file's "text"); the look is its "theme".
+     Moved from REmix's tools/release/gui/index.html (REmix main 8dc7f3cf). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>__NSM_TITLE__</title>
+<style>
+  :root {
+    --bg: #111214; --panel: #1a1c1f; --panel2: #212429; --line: #2c3036; --text: #e8e6e3; --dim: #9a9ea6;
+    --accent: #c8102e; --accent2: #e3354f; --ok: #3fb06b; --warn: #e0a526; --bad: #e5484d; --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  body { padding: 20px 24px 28px; user-select: none; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  h1 { font-size: 26px; margin: 0; letter-spacing: .5px; }
+  header img { height: 36px; }
+  .ver { color: var(--dim); font-size: 12px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--dim); margin: 0 0 10px; font-weight: 600; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 14px; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .row:first-of-type { border-top: 0; padding-top: 0; }
+  .grow { flex: 1; min-width: 0; }
+  .name { font-weight: 600; }
+  .sub { color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wrap { white-space: normal; }
+  .badge { font-size: 12px; padding: 2px 9px; border-radius: 99px; background: var(--panel2); color: var(--dim); white-space: nowrap; }
+  .badge.ok { color: var(--ok); background: #183324; }
+  .badge.warn { color: var(--warn); background: #3a2e12; }
+  .badge.bad { color: var(--bad); background: #3a1719; }
+  /* a game's picture: Steam's own header from this PC's Steam cache; a game never installed has none (a placeholder) */
+  .thumb { width: 150px; height: 70px; flex: none; border-radius: 6px; object-fit: cover; background: var(--panel2);
+           border: 1px solid var(--line); }
+  .thumb.small { width: 92px; height: 43px; border-radius: 5px; }     /* the pack rows: 460x215 scaled down */
+  div.thumb { display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 11px;
+              text-align: center; padding: 4px; }
+  .packs .row { padding: 7px 0; }
+  button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 7px;
+           padding: 6px 12px; cursor: pointer; white-space: nowrap; }
+  button:hover:not(:disabled) { border-color: #4a5058; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); font-weight: 600; padding: 9px 20px; }
+  button.primary:hover:not(:disabled) { background: var(--accent2); }
+  button.link { background: none; border: 0; color: var(--accent2); padding: 0; }
+  button.danger:hover:not(:disabled) { border-color: var(--bad); color: var(--bad); }
+  input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+  .actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .note { color: var(--dim); font-size: 12px; }
+  .sub.warn { color: var(--warn); margin-top: 2px; }
+  .problems { background: #2a1d10; border: 1px solid #5a4116; color: #f2d394; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
+  .problems div + div { margin-top: 4px; }
+  .block { background: #2b1416; border: 1px solid #6b2328; border-radius: var(--radius); padding: 20px; }
+  .block h2 { color: #f0a3a8; }
+  .bar { height: 10px; background: var(--panel2); border-radius: 99px; overflow: hidden; margin: 10px 0 8px; }
+  .bar > div { height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .3s; }
+  .steps { font-size: 12px; color: var(--dim); }
+  .steps div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  pre { margin: 10px 0 0; max-height: 220px; overflow: auto; background: #0b0c0d; border: 1px solid var(--line); border-radius: 8px;
+        padding: 10px; font: 12px/1.4 Consolas, monospace; color: #b9bdc4; white-space: pre-wrap; user-select: text; }
+  .hidden { display: none !important; }
+  /* an (i) beside a button: hover (or tab to it) for a short note, so the row stays one line (REmix #1017) */
+  .tip { position: relative; display: inline-flex; }
+  .tip > .i { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); color: var(--dim); font-size: 12px;
+              display: inline-flex; align-items: center; justify-content: center; cursor: help; }
+  .tip > .pop { display: none; position: absolute; right: 0; top: 100%; padding-top: 6px; z-index: 10; width: 320px; }
+  .tip > .pop > div { background: var(--panel2); border: 1px solid #4a5058; border-radius: 8px; padding: 10px 12px;
+                      font-size: 12px; line-height: 1.45; white-space: normal; box-shadow: 0 6px 18px #0008;
+                      user-select: text; cursor: auto; }
+  .tip:hover > .pop, .tip:focus-within > .pop { display: block; }
+  .result { margin-top: 8px; font-weight: 600; }
+  .result.ok { color: var(--ok); } .result.bad { color: var(--bad); } .result.warn { color: var(--warn); }
+  footer { display: flex; gap: 14px; align-items: center; color: var(--dim); font-size: 12px; margin-top: 4px; }
+  footer .grow { flex: 1; }
+</style>
+</head>
+<body>
+<header><span id="logo"></span><h1 id="title"></h1><span class="ver" id="ver"></span>
+  <span class="grow"></span><span id="links" class="actions"></span></header>
+<section id="progress" class="hidden">
+  <h2 id="p-title"></h2>
+  <div class="bar"><div id="p-bar"></div></div>
+  <div class="actions"><div class="grow note" id="p-line"></div><button id="p-cancel" class="danger"></button></div>
+  <div class="steps" id="p-steps"></div>
+  <div class="result" id="p-result"></div>
+</section>
+
+<div id="app"><section><div class="note" id="looking"></div></section></div>
+
+<section id="credits" class="hidden"></section>
+
+<section>
+  <div class="actions"><h2 class="grow" id="log-heading" style="margin:0"></h2>
+    <button id="log-toggle"></button><button id="log-copy"></button></div>
+  <pre id="log" class="hidden"></pre>
+</section>
+<footer><span id="org"></span><span class="grow"></span><button class="link" id="credits-toggle"></button></footer>
+
+<script>
+const $ = id => document.getElementById(id);
+// the window's calls: api().name(...args) is POST /api/name with the run's key (put in by the server)
+const KEY = "__NSM_KEY__";
+const call = async (name, args) => {
+  const r = await fetch("/api/" + name, {method: "POST", headers: {"X-NSM-Key": KEY, "Content-Type": "application/json"},
+                                         body: JSON.stringify({args})});
+  if (!r.ok) throw new Error(`the installer answered ${r.status}`);
+  return r.json();
+};
+const API = new Proxy({}, {get: (_, name) => (...args) => call(name, args)});
+const api = () => API;
+let env = {text: {}}, st = null, busy = false, picked = new Set(), prog = {}, art = {}, confirming = false;
+let rfr = null;     // REFramework in the game and a download of it found (reframework --check); null = not asked yet
+let rfErr = null;   // why the last REFramework install failed: shown in full in its row
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+// the string table: t(key, vars) with {name} (the mod's) and the vars filled; plain text, escaped where it is put
+const t = (key, vars = {}) => String(env.text[key] ?? key).replace(/\{(\w+)\}/g, (m, k) =>
+  k in vars ? vars[k] : k === "name" ? env.name : m);
+const te = (key, vars) => esc(t(key, vars));
+const arg = v => esc(JSON.stringify(v));     // a value inside an onclick="..." attribute
+const gb = b => b == null ? "" : b >= 1 << 30 ? (b / (1 << 30)).toFixed(1) + " GB" : Math.max(1, Math.round(b / (1 << 20))) + " MB";
+const clock = s => s == null ? t("time.unknown") : s >= 3600
+  ? t("time.hours", {h: Math.floor(s / 3600), m: Math.round(s / 60) % 60}) : s >= 90 ? t("time.minutes", {m: Math.round(s / 60)})
+  : s >= 60 ? t("time.minute") : t("time.less");      // whole minutes only (REmix #1917: an estimate is off by 10-30 s)
+
+// what happens (log lines, progress, a run's result) comes as [page function, args]; asking is also how the server
+// knows the window is still open (it ends a while after the asking stops)
+let seen = 0;
+async function listen() {
+  for (;;) {
+    try {
+      const r = await fetch(`/api/_poll?since=${seen}`, {headers: {"X-NSM-Key": KEY}});
+      const got = await r.json();
+      seen = got.next;
+      for (const [fn, args] of got.events) window[fn](...args);
+    } catch (e) {
+      $("ver").textContent = t("closed");
+      await new Promise(ok => setTimeout(ok, 3000));
+    }
+  }
+}
+
+// closing the window during an install cancels it: say so first
+window.addEventListener("beforeunload", e => { if (busy) { e.preventDefault(); e.returnValue = ""; } });
+
+(async () => {
+  listen();
+  env = await api().env();
+  dress();
+  if (env.zipTemp) return blockZip();
+  await refresh();
+  // the window check (self_check): say what is shown once the games are drawn
+  if (new URLSearchParams(location.search).has("check")) {
+    const buttons = [...$("app").querySelectorAll("button, input")].filter(b => !b.disabled)
+                      .map(b => b.textContent.trim() || b.type);
+    api().report({text: $("app").innerText, pictures: document.querySelectorAll("img.thumb").length,
+                  placeholders: document.querySelectorAll("div.thumb").length, enabled: buttons,
+                  title: document.title, accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()});
+  }
+})();
+
+// the product's look and words: name, logo, theme colours, links, the org's name, labels of the fixed parts
+function dress() {
+  const s = document.documentElement.style;
+  s.setProperty("--accent", env.theme.accent); s.setProperty("--accent2", env.theme.accentText);
+  s.setProperty("--bg", env.theme.background);
+  $("title").textContent = env.name;
+  if (env.logo) $("logo").innerHTML = `<img src="${esc(env.logo)}" alt="">`;
+  if (env.version) $("ver").textContent = t("version", {version: env.version});
+  $("links").innerHTML = env.links.map(k => `<button class="link" onclick="api().open(${arg("link:" + k)})"
+    title="${te("link.tip")}">${esc(env.text["link." + k] ?? k)}</button>`).join(" ");
+  $("org").innerHTML = env.org.url ? `<button class="link" onclick="api().open('org')">${te("org", {org: env.org.name})}</button>`
+                                   : te("org", {org: env.org.name});
+  $("looking").textContent = t("looking");
+  $("log-heading").textContent = t("log.heading");
+  $("log-toggle").textContent = t("log.show"); $("log-copy").textContent = t("log.copy");
+  $("p-cancel").textContent = t("progress.cancel");
+  $("credits-toggle").textContent = t("credits.show");
+}
+
+function blockZip() {
+  $("app").innerHTML = `<div class="block"><h2>${te("zip.title")}</h2><div>${te("zip.body")}</div></div>`;
+}
+
+async function refresh() {
+  st = await api().status();
+  render();
+  if (st.ok && st.game.found && st.reframework && rfr === null) {    // asked after drawing (it opens zips in Downloads)
+    rfr = await api().reframework_check();
+    render();
+  }
+  // Steam's own picture of each game found on this PC (read from Steam's cache, never shipped)
+  const missing = Object.keys(st.games || {}).filter(g => st.games[g].found && !(g in art));
+  if (!missing.length) return;
+  for (const g of missing) art[g] = await api().art(g);
+  render();
+}
+
+// a game's picture, or the placeholder (a game not on this PC has no picture in Steam's cache)
+const thumb = (g, small, label = "") => g && art[g] ? `<img class="thumb${small ? " small" : ""}" src="${art[g]}" alt="">`
+  : `<div class="thumb${small ? " small" : ""}">${esc(label)}</div>`;
+const locateBtn = (gid, label = "locate") =>
+  `<button onclick="locate(${arg(gid)})" ${busy ? "disabled" : ""}>${te(label)}</button>`;
+
+// grow the window to fit everything (once drawn, and when the progress appears), never past the screen, never
+// shrinking it so it doesn't jump while the player works (REmix #428)
+function fit() {
+  const want = Math.min(document.documentElement.scrollHeight + (window.outerHeight - window.innerHeight) + 2,
+                        Math.floor(screen.availHeight * 0.92));
+  if (want > window.outerHeight) try { window.resizeTo(window.outerWidth, want); } catch {}
+}
+
+function render() {
+  const app = $("app");
+  if (!st.ok) {
+    app.innerHTML = `<section class="block"><h2>${te("error.title")}</h2>
+      <div class="sub wrap">${esc(st.error)}</div>
+      <div class="actions" style="margin-top:12px"><button onclick="refresh()">${te("error.retry")}</button>
+      <span class="note">${te("error.hint")}</span></div></section>`;
+    return fit();
+  }
+  const g = st.game, found = g.found, gv = {game: g.title, exe: g.exe};
+  const units = st.units || [], core = units.find(u => u.kind === "core"), packs = units.filter(u => u.kind === "pack");
+  const rfs = st.reframework, rf = !rfs || (rfs.installed && !rfs.tooOld);
+  const can = found && !busy && !g.running;     // nothing installs, repairs or uninstalls without the game (issue #3)
+  let h = "";
+  if ((st.problems || []).length && found)
+    h += `<div class="problems">${st.problems.map(p => `<div>${esc(p)}</div>`).join("")}</div>`;
+  // the target game: found (its folder) or not on this PC (the placeholder, a plain message, Locate... only)
+  h += `<section><h2>${te("game.heading")}</h2><div class="row">${thumb(found && g.id, false, found ? "" : g.title)}<div class="grow">
+    <div class="name">${esc(g.title)}</div>
+    <div class="sub${found ? "" : " wrap"}">${found ? esc(g.path) : te("game.notInstalled", gv) + ". " + te("game.notInstalledSub", gv)}</div></div>
+    ${!found ? `<span class="badge bad">${te("badge.notInstalled")}</span>`
+      : g.running ? `<span class="badge warn">${te("game.running")}</span>` : `<span class="badge ok">${te("game.found")}</span>`}
+    ${st.games?.[g.id]?.locate ? locateBtn(g.id) : ""}</div>`;
+  if (found && rfs) h += `<div class="row"><div class="grow"><div class="name">REFramework</div>${rfRow(rf, rfs, gv)}</div>`;
+  if (core) {
+    const coreBox = st.core.alone ? `<input type="checkbox" ${picked.has(core.unit) ? "checked" : ""} ${can && rf ? "" : "disabled"}
+      onchange="pick(${arg(core.unit)}, this.checked)">` : "";
+    h += `<div class="row">${coreBox}<div class="grow"><div class="name">${esc(core.title)}</div>
+      <div class="sub">${te(st.core.alone ? "core.subAlone" : "core.sub", gv)}</div></div>
+      ${core.installed ? `<span class="badge ok">${te("badge.installedVersion", {version: core.version || ""})}</span>`
+                       : `<span class="badge">${te("badge.notInstalled")}</span>`}
+      ${core.installed && st.core.alone ? `<button class="danger" onclick="run('uninstall', [${arg(core.unit)}])" ${can ? "" : "disabled"}>${te("button.uninstall")}</button>` : ""}</div>`;
+  }
+  h += `</section>`;
+  h += `<section class="packs"><h2>${te("packs.heading")}</h2>`;
+  if (!packs.length) h += `<div class="note">${te("packs.none")}</div>`;
+  for (const p of packs.filter(p => p.unknown)) {
+    h += `<div class="row"><input type="checkbox" disabled>
+      <div class="grow"><div class="name">${esc(p.title)}</div><div class="sub wrap">${te("pack.unknown")}</div></div>
+      <span class="badge warn">${te("badge.notInRelease")}</span>
+      ${p.installed ? `<button class="danger" onclick="run('uninstall', [${arg(p.unit)}])" ${can ? "" : "disabled"}>${te("button.uninstall")}</button>` : ""}
+    </div>`;
+  }
+  for (const p of packs.filter(p => !p.unknown)) {
+    const sg = p.sourceGame, sgFound = !sg || sg.found, b = p.build, stale = b && b.current === false && p.installed;
+    const badge = p.installed ? (stale ? `<span class="badge warn" title="${esc(b.why)}">${te("badge.updateReady")}</span>`
+                                       : `<span class="badge ok">${te("badge.installed")}</span>`)
+                : p.built ? `<span class="badge">${te("badge.built")}</span>` : `<span class="badge">${te("badge.notInstalled")}</span>`;
+    if (!sgFound || !found) picked.delete(p.unit);
+    const where = !sg ? "" : sg.found ? esc(sg.path)
+      : te("pack.sourceNotInstalled", {game: sg.title});
+    h += `<div class="row">
+      <input type="checkbox" ${picked.has(p.unit) ? "checked" : ""} ${sgFound && can && rf ? "" : "disabled"} onchange="pick(${arg(p.unit)}, this.checked)">
+      ${thumb(sg && sg.found ? sg.id : null, true, sg && !sg.found ? sg.title : "")}
+      <div class="grow"><div class="name">${esc(p.title)}</div>
+        ${includes(p)}
+        ${sg ? `<div class="sub${sg.found ? "" : " wrap"}">${where}</div>` : ""}</div>
+      ${sg && st.games?.[sg.id]?.locate ? locateBtn(sg.id) : ""}
+      ${badge}
+      ${p.installed ? `<button class="danger" onclick="run('uninstall', [${arg(p.unit)}])" ${can ? "" : "disabled"}>${te("button.uninstall")}</button>` : ""}
+    </div>`;
+  }
+  const want = [...picked].filter(u => u !== core?.unit), n = want.length + (picked.has(core?.unit) ? 1 : 0);
+  h += `<div class="actions" style="margin-top:14px">
+      <button class="primary" onclick="install()" ${n && can && rf ? "" : "disabled"}>${n ? te("install.go", {n}) : te("install.pick")}</button>
+      <div class="grow note">${te(found ? "install.note" : "install.noGame", gv)}</div></div>
+  </section>`;
+  if (found) {
+    const bd = st.build;
+    h += `<section><h2>${te("space.heading")}</h2>
+      <div class="row"><div class="grow"><div class="name">${te("space.build", {free: gb(bd.freeBytes), drive: bd.drive})}</div>
+        <div class="sub">${esc(bd.path)}</div>
+        ${bd.sameDrive ? "" : `<div class="sub warn wrap">${te("space.otherDrive", gv)}</div>`}</div>
+        ${bd.exists ? `<button onclick="api().open(${arg("folder:" + bd.path)})">${te("button.openFolder")}</button>` : ""}</div>
+      <div class="row"><div class="grow"><div class="name">${te("remove.name")}</div>
+        <div class="sub wrap">${confirming ? te("remove.sure", gv) : te("remove.sub", gv)}</div></div>
+        ${confirming ? `<button onclick="confirming = false; render()">${te("remove.keep")}</button>
+          <button class="danger" onclick="removeAll()" ${can ? "" : "disabled"}>${te("remove.yes")}</button>`
+        : `<button class="danger" onclick="confirming = true; render()" ${can ? "" : "disabled"}>${te("remove.name")}</button>`}</div>
+    </section>`;
+  }
+  app.innerHTML = h;
+  fit();
+  watchGame();
+}
+
+// REFramework's row: what is there. The installer never downloads it: Get REFramework opens its release page in the
+// browser, and the installer puts it in from the download made there (found in Downloads, or picked)
+function rfRow(rf, rfs, gv) {
+  const r = rfr && rfr.ok ? rfr.reframework : null, got = r && r.found, b = rfs.build;
+  const build = b ? [b.tag, b.date && t("reframework.built", {date: b.date}), b.commit && b.commit.slice(0, 7)].filter(Boolean).join(", ")
+                  : t("reframework.versionUnknown");
+  const v = {...gv, asset: rfs.asset, file: rfs.missing?.[0] || "dinput8.dll", build, min: rfs.minBuild};
+  const info = `<span class="tip"><span class="i" tabindex="0">i</span><span class="pop"><div>${te("reframework.info", v)}</div></span></span>`;
+  const dis = busy || st.game.running ? "disabled" : "";
+  const get = `<button onclick="api().open('reframework')">${te("reframework.get")}</button>`;
+  const pickBtn = `<button onclick="pickRf()" ${dis}>${te("reframework.pick")}</button>`;
+  const install = label => `<button class="primary" onclick="run('reframework')" ${dis}>${te(label)}</button>`;
+  const foundLine = got ? " " + t("reframework.found", {file: fileName(got.path), date: got.build?.date || "?"}) : "";
+  let sub, side;
+  if (rf) {
+    sub = t("reframework.ok", v) + (r && r.offered ? foundLine + " " + t("reframework.newer") : "");
+    side = `<span class="badge ok">${te("badge.installed")}</span>` + (r && r.offered ? install("reframework.update") : "") + info;
+  } else {
+    const old = rfs.installed;
+    sub = old ? t("reframework.tooOld", v) : t("reframework.needed", v);
+    if (r && r.state === "unknown") sub += " " + t("reframework.notOurs", v);
+    else sub += got ? foundLine : " " + t("reframework.getHint", v);
+    side = `<span class="badge bad">${te(old ? "badge.tooOld" : "badge.missing")}</span>`
+           + (got ? install(old ? "reframework.update" : "reframework.install") : get)
+           + pickBtn + `<button onclick="rfr = null; refresh()" ${dis}>${te("reframework.checkAgain")}</button>` + info;
+  }
+  let out = `<div class="sub wrap">${esc(sub)}</div>`;
+  if (rfErr) out += `<div class="sub warn wrap">${te("reframework.failed", {error: rfErr})}</div>`;
+  return out + `</div>${side}`;
+}
+const fileName = p => String(p).split(/[\\/]/).pop();
+async function pickRf() { const p = await api().reframework_pick(); if (p) run("reframework", p); }
+
+// back in the window: what changed meanwhile shows on its own (the game closed or installed, REFramework downloaded in
+// the browser: its download looked for again)
+window.addEventListener("focus", () => {
+  if (!st || busy || env.zipTemp) return;
+  if (st.reframework && !(st.reframework.installed && !st.reframework.tooOld)) rfr = null;
+  refresh();
+});
+
+// while the game runs every action waits on it: look again every few seconds, so its buttons come back once it has
+// closed (REmix, SJ 2026-11-30)
+let runningCheck = null;
+function watchGame() {
+  if (runningCheck || !st || !st.game || !st.game.running || busy) return;
+  runningCheck = setTimeout(async () => { runningCheck = null; if (!busy) await refresh(); }, 3000);
+}
+
+function pick(unit, on) { on ? picked.add(unit) : picked.delete(unit); render(); }
+
+// Locate...: the player shows us a game's folder; remembered (nsm-install locate), then everything is looked at again
+async function locate(gid) {
+  const r = await api().locate(gid);
+  if (!r) return;
+  if (!r.ok) { alert(r.error); return; }
+  rfr = null; art = {};
+  refresh();
+}
+
+// what a pack holds, by kind (the product file's `contents`): labelled by the string table's contents.<kind>
+function includes(p) {
+  const parts = Object.entries(p.contents || {}).filter(([, v]) => v?.length)
+                      .map(([k, v]) => (env.text["contents." + k] ?? k) + ": " + v.join(", "));
+  const line = esc(parts.join("  ·  "));
+  return line ? `<div class="sub" title="${line}">${line}</div>` : "";
+}
+
+function start(title) {
+  busy = true; lastRun = null; prog = {running: {}, fraction: 0};
+  $("progress").classList.remove("hidden");
+  $("p-title").textContent = title; $("p-bar").style.width = "0%"; $("p-line").textContent = "";
+  $("p-steps").innerHTML = ""; $("p-result").textContent = ""; $("p-result").className = "result";
+  $("p-cancel").classList.add("hidden");
+  render();
+  window.scrollTo({top: 0, behavior: "smooth"});
+}
+
+// a call that starts a run answers true; false: something else is running; an object: refused (no game)
+function started(r) {
+  if (r === true) return;
+  onDone(r === false ? {ok: false, code: 6, error: t("progress.busy")} : r);
+}
+
+async function install() {
+  start(t("progress.installing"));
+  $("p-cancel").classList.remove("hidden"); $("p-cancel").disabled = false;
+  const core = st.units.find(u => u.kind === "core").unit;
+  started(await api().install([core, ...[...picked].filter(u => u !== core)]));
+}
+
+let lastRun = null;     // what run() started last (onDone asks about REFramework again after its own run)
+async function run(what, a) {
+  start(t({uninstall: "progress.uninstalling", reframework: "progress.reframework"}[what] || "progress.working"));
+  lastRun = what;
+  started(await (a === undefined ? api()[what]() : api()[what](a)));
+}
+
+async function removeAll() {
+  confirming = false;
+  start(t("progress.removing"));
+  started(await api().remove_everything());
+}
+
+$("p-cancel").onclick = () => { $("p-cancel").disabled = true; $("p-line").textContent = t("progress.cancelling"); api().cancel(); };
+
+function onEvent(e) {
+  if (e.fraction != null) { prog.fraction = Math.max(prog.fraction, e.fraction); $("p-bar").style.width = (prog.fraction * 100).toFixed(1) + "%"; }
+  if (e.event === "plan") {
+    // each build part's step count, for "N of M steps done" (REmix #1917)
+    prog.stepsOf = {};
+    for (const p of e.parts || []) if (p.steps) prog.stepsOf[p.n] = p.steps.length;
+    if (prog.part) prog.total = prog.stepsOf[prog.part.n] || prog.total;
+  } else if (e.event === "part" && e.state === "start") {
+    prog.part = e; prog.running = {}; prog.files = null; prog.done = new Set();
+    prog.total = (prog.stepsOf || {})[e.n] || 0;
+    $("p-title").textContent = t(e.kind === "build" ? "progress.buildPart" : "progress.installPart", {title: e.title, n: e.n, of: e.of});
+  } else if (e.event === "step") {
+    if (e.state === "start") { prog.running[e.n] = {what: String(e.what || "").split(" ")[0], items: {}}; if (prog.done) prog.done.delete(e.n); }
+    else { delete prog.running[e.n]; if (e.state === "done" && prog.done) prog.done.add(e.n); }
+  } else if (e.event === "items" && prog.running[e.step]) {
+    prog.running[e.step].items = e.items;
+  } else if (e.event === "files") {
+    prog.files = [e.done, e.total];
+  }
+  $("p-line").textContent = `${Math.round(prog.fraction * 100)}% - ${clock(e.left)}`;
+  const lines = [];
+  if (prog.part && prog.part.kind === "build" && prog.total)
+    lines.push(`<div>${te("progress.steps", {done: prog.done ? prog.done.size : 0, total: prog.total})}</div>`);
+  for (const s of Object.values(prog.running)) {
+    const items = Object.entries(s.items || {}).map(([w, [d, n]]) => `${w} ${d}/${n}`).join(", ");
+    lines.push(`<div>${te("progress.running", {what: s.what + (items ? " - " + items : "")})}</div>`);
+  }
+  if (prog.files) lines.push(`<div>${te("progress.files", {done: prog.files[0], total: prog.files[1]})}</div>`);
+  $("p-steps").innerHTML = lines.join("");
+}
+
+function onLog(line) {
+  const log = $("log");
+  log.textContent += line + "\n";
+  if (log.textContent.length > 400000) log.textContent = log.textContent.slice(-300000);
+  log.scrollTop = log.scrollHeight;
+}
+
+function onDone(r) {
+  busy = false;
+  if (lastRun === "reframework") { rfr = null; rfErr = r && r.ok ? null : (r && r.error) || "?"; }
+  $("p-cancel").classList.add("hidden");
+  const res = $("p-result");
+  if (r && r.ok) {
+    $("p-bar").style.width = "100%"; res.className = "result ok"; res.textContent = t("progress.done");
+    $("p-line").textContent = ""; $("p-steps").innerHTML = "";
+    picked.clear();
+  } else {
+    // a refusal (missing, not installed, in the way, busy, no room: exit 3-6, 8) says what to do; only a failure (1,
+    // or none) is ours to report (REmix #428)
+    const refused = r && [3, 4, 5, 6, 8, 9].includes(r.code);
+    res.className = r && r.code === 7 || refused ? "result warn" : "result bad";
+    res.textContent = r && r.code === 7 ? t("progress.cancelled")
+                    : refused ? r.error : t("progress.failed", {error: (r && r.error) || "?"});
+  }
+  refresh();
+}
+
+// the third-party credits (the product file's `credits`): what each is, its licence, its page and notice
+$("credits-toggle").onclick = () => {
+  const c = $("credits"), hidden = c.classList.toggle("hidden");
+  $("credits-toggle").textContent = t(hidden ? "credits.show" : "credits.hide");
+  if (hidden) return;
+  const list = env.credits.map((x, i) => `<div class="row"><div class="grow"><div class="name">${esc(x.name)}</div>
+      <div class="sub wrap">${esc([x.what, t("credits.license", {license: x.license})].filter(Boolean).join(". "))}</div></div>
+      ${x.url ? `<button class="link" onclick="api().open('credit:${i}')">${te("credits.page")}</button>` : ""}
+      ${x.notice ? `<button class="link" onclick="api().open('notice:${i}')">${te("credits.notice")}</button>` : ""}</div>`);
+  c.innerHTML = `<h2>${te("credits.heading")}</h2><div class="note" style="margin-bottom:8px">${te(env.credits.length ? "credits.intro" : "credits.none")}</div>`
+                + list.join("");
+  fit();
+};
+
+$("log-toggle").onclick = () => { const l = $("log"); l.classList.toggle("hidden"); $("log-toggle").textContent = t(l.classList.contains("hidden") ? "log.show" : "log.hide"); };
+$("log-copy").onclick = async () => {
+  const text = `${env.name} ${env.version}\n` + await api().get_log();
+  try { await navigator.clipboard.writeText(text); }
+  catch { const x = document.createElement("textarea"); x.value = text; document.body.appendChild(x); x.select(); document.execCommand("copy"); x.remove(); }
+  $("log-copy").textContent = t("log.copied"); setTimeout(() => $("log-copy").textContent = t("log.copy"), 1500);
+};
+</script>
+</body>
+</html>

@@ -74,7 +74,18 @@ def rule_errors(doc):
                     out.append(f"{u.get('id')}: {spec[key]}: the only placeholder is {{unit}}")
     for u in units:
         out += step_errors(u, u is not doc.get("core") and u.get("sourceGame") is not None)
+    out += text_errors(doc)
     return out
+
+
+def text_errors(doc):
+    """The string table's keys are the window's (window/text.json), or a label of the product's own: `link.<key>` for
+    one of its links, `contents.<kind>` for a kind of pack contents. A misspelt key would never show."""
+    known = set(json.loads(resources.files("nsm_installer.window").joinpath("text.json").read_text(encoding="utf-8")))
+    known |= {f"link.{k}" for k in doc.get("links") or {}}
+    known |= {f"contents.{k}" for p in doc.get("packs", []) for k in p.get("contents") or {}}
+    return [f"text: {k!r} is not a label of the window (window/text.json), a link's or a contents kind's"
+            for k in doc.get("text") or {} if k not in known]
 
 
 STEP_PLACEHOLDERS = ("python", "product", "build", "target", "source", "unit")
