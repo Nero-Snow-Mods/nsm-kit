@@ -5,7 +5,7 @@ mod pins and uses, so a fix made once reaches every mod.
 
 | Package | What | State |
 |---|---|---|
-| [`nsm-installer`](packages/nsm-installer/) | The player installer: finds the game, checks REFramework, builds packs from the player's own games, installs, repairs and uninstalls, in one branded window | Being moved out of REmix (planned) |
+| [`nsm-installer`](packages/nsm-installer/) | The player installer: finds the game, checks REFramework, builds packs from the player's own games, installs, repairs and uninstalls, in one branded window | Engine, product file and finding games done; build steps, window, packager to come |
 
 Every mod ships its **own** installer, branded and configured by a data-only product file (`nsm-product.json`), with
 the same window, rules and behaviour for players across all our releases. First users: Resident Evil REmix (RE4),

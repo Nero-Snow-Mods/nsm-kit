@@ -1,0 +1,47 @@
+# nsm-product.json
+
+A mod's only way to configure its installer (DESIGN #8): data, no code. Checked by `nsm-product validate <file>`
+against [the schema](../packages/nsm-installer/src/nsm_installer/schema/nsm-product.schema.json) and its rules
+(DESIGN #12). Examples: [REmix](../examples/remix/nsm-product.json), [the DMC5 chassis (rough)](../examples/dmc5-chassis/nsm-product.json).
+
+Paths in the game are relative to the game folder, with `/`, never `..`. Patterns: `**/` any folders (or none), `*`
+any part of a name, `?` one character, case-insensitive.
+
+| Key | What |
+|---|---|
+| `format` | `1`. An installer refuses a newer format. |
+| `id` | Lower case, `a-z0-9_-`. The records' folder in the game: `reframework/data/nsm/<id>/`. |
+| `name`, `version` | As players see them. `version` is `major.minor.patch[-pre]`; an older version never installs over a newer one unless asked (DESIGN #13). |
+| `dataFolder` | The mod's folder in `%LOCALAPPDATA%` (settings, remembered game folders, build data). Default: `id`. |
+| `games` | Every game the mod needs, by id: `name`, `exe` (relative to the game's folder, which counts only with it there), optional `steamAppId`, `epicAppName` and/or `epicLaunchExecutable` (the exe Epic's manifest launches), `storeUrl`, `folders` (DESIGN #14). |
+| `target` | The game the mod installs into. |
+| `reframework` | `asset` (the release zip: `RE4.zip`), `page`, `file` (default `dinput8.dll`), `minBuild` (a build date or null), `required` (files an install needs; default `[file]`). Leave it out for a mod without REFramework. |
+| `core` | `id`, `title`, `files`, `alone` (offered on its own: the window reads it). Every pack needs the core; uninstalling it takes every pack. |
+| `packs` | Each `id`, `title`, `sourceGame` (must be found to install it), `order` (load order), `released` (false = dev-only, left out of players' installers), `contents` (for the window), `files`. |
+| `packFiles` | The `files` of a pack that lists none; `{unit}` is the pack's id. |
+| `files` items | Shipped: `{"from": "<folder beside the product file>", "to": "<folder in the game>", "include": [patterns]}`. Built: `{"built": "<root in the build folder>"}`, installed at the same path in the game. |
+| `build.ignore` | Build files no unit installs on purpose; any other file outside every unit refuses an install. |
+| `ownFolders` | Folders only this mod writes in; emptied ones are removed on uninstall, up to these. |
+| `index` | `{"path": ...}`: a file the installer writes from what is installed (`packs` in order, `titles`, `product`, `version`, `dev`), for the mod's scripts. |
+| `playerData` | Folders written while playing; kept on uninstall unless `--purge` with the whole mod. |
+| `shared` | `{"pattern", "what"}`: files only this mod may write; status names another writer's copy (DESIGN #13). |
+| `neverLoose` | `{"pattern", "why"}`: files that must never be loose in the game; no unit may install one, status flags one. |
+| `links`, `theme`, `text`, `credits` | The window's (issue #3): links opened in the browser, accent colours and logo, the string table, third-party credits (`name`, `license`, `what`, `url`, `notice`). |
+| `notes`, unit `notes`, file `note` | Free text. |
+| unit `steps` | The build steps (DESIGN #2): defined by the build-step runner, issue #2. |
+
+## The engine's command line
+
+```
+nsm-install status [--json] [--quick]
+nsm-install install [units...] [--force] [--allow-older] [--dry-run] [--link] [--events] [--cancel-on-stdin]
+nsm-install uninstall <units|all> [--keep-changed] [--force] [--purge] [--dry-run]
+nsm-install reframework [zip] [--check]
+nsm-install locate <game> <folder> | --forget
+nsm-install validate
+```
+
+Every command takes `--product` (default `$NSM_PRODUCT`, else `nsm-product.json` here), `--game-dir`, `--json` and
+`--dev`; install and status take `--build` and `--source <pack>=<folder>`. Exit codes: 0 done, 1 failed (taken back),
+2 bad arguments or product file, 3 missing (game, REFramework, source game, build, core), 4 not installed, 5 files in
+the way, 6 busy, 7 cancelled, 8 no space, 9 a newer version installed.

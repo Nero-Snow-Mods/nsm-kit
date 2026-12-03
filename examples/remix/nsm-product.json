@@ -1,0 +1,65 @@
+{
+ "$schema": "../../packages/nsm-installer/src/nsm_installer/schema/nsm-product.schema.json",
+ "format": 1,
+ "id": "remix",
+ "name": "Resident Evil REmix",
+ "version": "1.0.0",
+ "dataFolder": "REmix",
+ "links": {
+  "releases": "https://github.com/Nero-Snow-Mods/REmix/releases",
+  "issues": "https://github.com/Nero-Snow-Mods/REmix/issues"
+ },
+ "theme": {"accent": "#c8102e"},
+ "games": {
+  "re4": {"name": "Resident Evil 4 (2023)", "exe": "re4.exe", "steamAppId": 2050650,
+          "storeUrl": "https://store.steampowered.com/app/2050650/"},
+  "re9": {"name": "Resident Evil Requiem", "exe": "re9.exe", "steamAppId": 3764200,
+          "storeUrl": "https://store.steampowered.com/app/3764200/"},
+  "re3": {"name": "Resident Evil 3", "exe": "re3.exe", "steamAppId": 952060,
+          "storeUrl": "https://store.steampowered.com/app/952060/"}
+ },
+ "target": "re4",
+ "reframework": {
+  "asset": "RE4.zip",
+  "file": "dinput8.dll",
+  "page": "https://github.com/praydog/REFramework/releases/latest",
+  "minBuild": null
+ },
+ "core": {
+  "id": "base",
+  "title": "REmix",
+  "alone": false,
+  "files": [
+   {"from": "src/re4/autorun", "to": "reframework/autorun", "include": ["remix_*.lua", "remix/**/*.lua"]},
+   {"from": "src/engine/autorun", "to": "reframework/autorun", "include": ["remix_engine/**/*.lua"]},
+   {"from": "src/native/bin", "to": "reframework/plugins", "include": ["remix_serve.dll"],
+    "note": "In-place serving (REmix DESIGN #208)."}
+  ]
+ },
+ "packFiles": [
+  {"built": "natives/stm/_REmix/{unit}"},
+  {"built": "natives/stm/streaming/_REmix/{unit}"},
+  {"built": "reframework/data/remix/{unit}"}
+ ],
+ "packs": [
+  {"id": "re9", "title": "Leon (Requiem)", "sourceGame": "re9", "order": 1, "released": true,
+   "contents": {"characters": ["LEON (REQUIEM)"], "stages": []}},
+  {"id": "re3", "title": "Jill (S.T.A.R.S.), RE3", "sourceGame": "re3", "order": 2, "released": false}
+ ],
+ "build": {"ignore": ["reframework/data/remix/packs.json"]},
+ "ownFolders": ["natives/stm/_REmix", "natives/stm/streaming/_REmix", "reframework/data/remix"],
+ "index": {"path": "reframework/data/remix/packs.json"},
+ "playerData": ["reframework/data/remix", "reframework/data/remix_recon"],
+ "credits": [
+  {"name": "REFramework", "what": "The mod loader REmix runs in, from the player's own download", "license": "MIT",
+   "url": "https://github.com/praydog/REFramework"},
+  {"name": "Real-ESRGAN (ncnn-vulkan)", "what": "Upscales select pictures during a pack build",
+   "license": "BSD-3-Clause, MIT and the licences of its libraries", "url": "https://github.com/xinntao/Real-ESRGAN"},
+  {"name": "vgmstream", "what": "Decodes sounds from the player's own game during a pack build",
+   "license": "ISC; FFmpeg and mpg123 parts LGPL-2.1-or-later", "url": "https://github.com/vgmstream/vgmstream"},
+  {"name": "opusenc (opus-tools)", "what": "Encodes sounds during a pack build",
+   "license": "BSD; libopus BSD-3-Clause", "url": "https://opus-codec.org"},
+  {"name": "bc7enc", "what": "BC7 texture encoder in REmix's native helpers", "license": "MIT"}
+ ],
+ "notes": "An example made from REmix main 8dc7f3cf (src/installer/units.json, src/profiles/, sheets/remix/id_bands.json); REmix's own copy replaces it when it adopts nsm-installer (Nero-Snow-Mods/resident-evil-remix#2078). Paths are relative to REmix's repo root. The window's text, logo and build steps come with issues #2 and #3."
+}
