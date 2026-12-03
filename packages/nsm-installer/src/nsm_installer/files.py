@@ -189,5 +189,10 @@ def parents(rel):
     return ["/".join(parts[:n]) for n in range(1, len(parts) + 1)]
 
 
+def drive(path):
+    """The drive of a path ("C:"), upper case; "" where there are no drives."""
+    return Path(os.path.abspath(path)).drive.upper()
+
+
 def now():
     return datetime.datetime.now().astimezone().isoformat(timespec="seconds")

@@ -5,6 +5,7 @@ Everything a game, mod or pack has of its own is here as data; the engine has no
 import argparse
 import json
 import os
+import re
 import sys
 from importlib import resources
 from pathlib import Path
@@ -71,7 +72,53 @@ def rule_errors(doc):
             for key in ("to", "built", "from"):
                 if "{" in spec.get(key, "").replace("{unit}", ""):
                     out.append(f"{u.get('id')}: {spec[key]}: the only placeholder is {{unit}}")
+    for u in units:
+        out += step_errors(u, u is not doc.get("core") and u.get("sourceGame") is not None)
     return out
+
+
+STEP_PLACEHOLDERS = ("python", "product", "build", "target", "source", "unit")
+
+
+def step_errors(unit, has_source):
+    """A unit's build steps (DESIGN #15): known placeholders, {source} only in a pack with a source game, a traced step
+    that is a Python script, and no step twice (a step is known by its command line and its name)."""
+    out, names, runs = [], set(), set()
+    for n, s in enumerate(unit.get("steps", []), 1):
+        where = f"{unit.get('id')}: step {n}"
+        texts = list(s.get("run", [])) + list(s.get("reads", []))
+        for t in texts:
+            for name in re.findall(r"\{([^{}]*)\}", t):
+                if name not in STEP_PLACEHOLDERS:
+                    out.append(f"{where}: {{{name}}} in {t!r} is not a placeholder ({', '.join(STEP_PLACEHOLDERS)})")
+                elif name == "source" and not has_source:
+                    out.append(f"{where}: {{source}} in {t!r}, but {unit.get('id')} has no sourceGame")
+        if s.get("trace") and (s.get("run", [""])[0] != "{python}" or len(s.get("run", [])) < 2):
+            out.append(f"{where}: a traced step runs {{python}} <script.py> ...")
+        key = json.dumps(s.get("run"))
+        if key in runs:
+            out.append(f"{where}: the same command line as an earlier step")
+        runs.add(key)
+        name = step_name(s)
+        if name in names:
+            out.append(f"{where}: the name {name!r} is used twice (give each step a name)")
+        names.add(name)
+    return out
+
+
+def step_name(step):
+    """A step as the player reads it: its name, else the program and its own switches, without the placeholders'
+    values (REmix's pack_build.describe)."""
+    if step.get("name"):
+        return step["name"]
+    run = step["run"]
+    first = next((a for a in run if a != "{python}" and not a.startswith("-")), run[0])
+    out = [Path(first).name]
+    for j, a in enumerate(run[run.index(first) + 1:], run.index(first) + 1):
+        nxt = run[j + 1] if j + 1 < len(run) else ""
+        if "{" not in a and not (a.startswith("--") and "{" in nxt):
+            out.append(a)
+    return " ".join(out)
 
 
 def check(doc):
@@ -97,6 +144,7 @@ class Unit:
         specs = d.get("files") if "files" in d else (product.d.get("packFiles", []) if kind == "pack" else [])
         self.specs = [{k: v.replace("{unit}", self.id) if isinstance(v, str) else v for k, v in s.items()}
                       for s in specs]
+        self.steps = list(d.get("steps", []))     # its build steps (steps.py, DESIGN #15)
 
     @property
     def is_core(self):
@@ -165,7 +213,15 @@ class Product:
         self.shared = d.get("shared", [])
         self.never_loose = d.get("neverLoose", [])
         self.build_ignore = d.get("build", {}).get("ignore", [])
+        self.measured_file = d.get("build", {}).get("measured")
         self.data_folder = d.get("dataFolder") or self.id
+
+    def measured(self, uid):
+        """What a reference build measured for a unit (build.measured): {"seconds": {step name: s}, "bytes": n}, or
+        {} (no file, or none for the unit)."""
+        if not self.measured_file:
+            return {}
+        return (F.read_json(self.root / self.measured_file) or {}).get(uid) or {}
 
     @property
     def target_game(self):

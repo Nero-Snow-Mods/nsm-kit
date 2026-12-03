@@ -6,6 +6,9 @@ The window (issue #3) and a mod's dev scripts shell out to it.
     nsm-install install                      # the core and every pack that has files (= install all)
     nsm-install install base pack1           # by id; an installed unit is reinstalled
     nsm-install install pack1 --source "D:/Games/Source Game"
+                                             # a unit not built, or stale, is built first (--no-build: never)
+    nsm-install build pack1 [--full]         # build only (DESIGN #15): the stale steps, or every one
+    nsm-install build --full --record-times  # a reference build: its times and sizes into build.measured
     nsm-install uninstall pack1              # one pack (needs no source game)
     nsm-install uninstall all --purge        # the whole mod, and its player data
     nsm-install reframework [--check] [zip]  # REFramework from the player's own download, never online
@@ -14,9 +17,9 @@ The window (issue #3) and a mod's dev scripts shell out to it.
 
 Every command takes --product (default: $NSM_PRODUCT, else nsm-product.json in the current folder) and --json (one
 JSON object on stdout; messages go to stderr). install and uninstall take --game-dir, --dry-run, --force and --dev;
-install takes --events (progress as JSON lines on stdout, ending with {"event": "result", ...}), --cancel-on-stdin
-(a line "cancel" on stdin, or stdin closing, cancels), --link (built files hard linked) and --allow-older; uninstall
-takes --keep-changed and --purge.
+install and build take --events (progress as JSON lines on stdout, ending with {"event": "result", ...}) and
+--cancel-on-stdin (a line "cancel" on stdin, or stdin closing, cancels); install takes --link (built files hard
+linked), --allow-older and --no-build; uninstall takes --keep-changed and --purge.
 
 Exit codes (errors.py): 0 done; 1 failed (this run's writes taken back); 2 bad arguments or product file; 3 something
 needed is missing (the game, REFramework, a source game, a build, the core); 4 not installed; 5 files in the way;
@@ -30,6 +33,7 @@ import threading
 import time
 
 from nsm_installer import engine, product as products, reframework as rf
+from nsm_installer.meter import Meter
 from nsm_installer.errors import CANCELLED, FAILED, OK, USAGE, InstallError
 
 
@@ -78,7 +82,12 @@ def human_status(s):
             line += "not installed"
         if sg := u.get("sourceGame"):
             line += f"; {sg['title']} {'at ' + sg['path'] if sg['found'] else 'NOT FOUND'}"
-        if u["kind"] == "pack" and not u.get("unknown"):
+        if b := u.get("build"):
+            line += "; " + ("current build" if b["current"] else "not built" if not b["built"] else
+                            "build can't be checked" if b["current"] is None else "build stale")
+            if b["current"] is not True:
+                line += f" ({b['why']})"
+        elif u["kind"] == "pack" and not u.get("unknown"):
             line += "; built" if u["built"] else "; not built"
         print(line)
     for p in s["problems"]:
@@ -110,9 +119,16 @@ def main(argv=None):
     ins.add_argument("--allow-older", action="store_true", help="install even over a newer version")
     ins.add_argument("--dry-run", action="store_true", help="check and plan only")
     ins.add_argument("--link", action="store_true", help="hard link built files instead of copying them")
-    ins.add_argument("--events", action="store_true", help="progress as JSON lines on stdout, then the result")
-    ins.add_argument("--cancel-on-stdin", action="store_true",
-                     help='cancel on a line "cancel" on stdin or when stdin closes (for front ends)')
+    ins.add_argument("--no-build", action="store_true", help="never build: a unit not built is refused")
+    bu = sub.add_parser("build", parents=[common, building], help="build units from their steps, without installing")
+    bu.add_argument("units", nargs="*", help="the core's id or pack ids (default: every unit with build steps)")
+    bu.add_argument("--full", action="store_true", help="rerun every step, not only the stale ones")
+    bu.add_argument("--record-times", action="store_true",
+                    help="afterwards, write the steps' times and the units' sizes into the product's build.measured")
+    for p in (ins, bu):
+        p.add_argument("--events", action="store_true", help="progress as JSON lines on stdout, then the result")
+        p.add_argument("--cancel-on-stdin", action="store_true",
+                       help='cancel on a line "cancel" on stdin or when stdin closes (for front ends)')
     un = sub.add_parser("uninstall", parents=[common], help="remove units")
     un.add_argument("units", nargs="+", help="pack ids, the core's id (the whole mod), or all")
     un.add_argument("--force", action="store_true", help="also delete files changed since install")
@@ -147,7 +163,15 @@ def main(argv=None):
             try:
                 out = engine.install(prod, a.units, game_dir=a.game_dir, build=a.build, sources=a.source,
                                      force=a.force, allow_older=a.allow_older, dry_run=a.dry_run, link=a.link,
-                                     dev=a.dev, log=say, progress=progress, cancel=cancel)
+                                     dev=a.dev, build_units=not a.no_build, log=say, progress=progress, cancel=cancel)
+            except KeyboardInterrupt:
+                cancel.set()
+                raise InstallError(CANCELLED, "cancelled") from None
+        elif a.cmd == "build":
+            try:
+                out = engine.build(prod, a.units, game_dir=a.game_dir, build=a.build, sources=a.source, full=a.full,
+                                   record_times=a.record_times, dev=a.dev, log=say,
+                                   meter=Meter(progress) if progress else None, cancel=cancel)
             except KeyboardInterrupt:
                 cancel.set()
                 raise InstallError(CANCELLED, "cancelled") from None
@@ -194,6 +218,12 @@ def main(argv=None):
                  "older": "older than the download, an update is offered", "same": "the same as the download",
                  "newer": "newer than the download, left alone"}[r["state"]]
               + ("" if got or r["changed"] else f" (download {r['asset']} from {r['page']})"))
+    elif a.cmd == "build":
+        for u in out["units"]:
+            print(f"{u['unit']}: " + (f"built ({u['why']}), steps {', '.join(map(str, u['ran']))} ran in {u['seconds']} s"
+                                      if u["ran"] else f"current ({u['why']})"))
+        if out.get("recorded"):
+            print(f"recorded times and sizes in {out['recorded']['path']}")
     elif a.cmd == "locate":
         lo = out["located"]
         print(f"{lo['game']}: " + (f"{lo['path']} ({lo['via']})" if lo["found"] else "not found"))
@@ -202,12 +232,13 @@ def main(argv=None):
         for u in out["units"]:
             extra = ""
             if a.cmd == "install":
-                extra = (" (reinstall)" if u["reinstall"] else "") + (f", from {u['source']}" if "source" in u else "")
+                extra = (f" (built first: {out['builds'][u['unit']]})" if u["unit"] in out.get("builds", {}) else "")
+                extra += (" (reinstall)" if u["reinstall"] else "") + (f", from {u['source']}" if "source" in u else "")
                 extra += f", overwriting {u['overwrites']}" if u["overwrites"] else ""
                 extra += f", {u['written']} written, {u['unchanged']} unchanged" if "written" in u else ""
             elif u.get("kept"):
                 extra = f", kept {len(u['kept'])} changed files"
-            print(f"{verb} {u['unit']}: {u['files']} files{extra}")
+            print(f"{verb} {u['unit']}: {u['files'] if u['files'] is not None else 'its'} files{extra}")
         if out.get("purged") is not None:
             print(f"purged {len(out['purged'])} files of player data")
     return OK

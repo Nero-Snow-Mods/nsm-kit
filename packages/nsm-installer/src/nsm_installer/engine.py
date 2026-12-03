@@ -23,8 +23,9 @@ import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from nsm_installer import __version__, games
+from nsm_installer import __version__, games, steps
 from nsm_installer import files as F
+from nsm_installer.meter import Meter
 from nsm_installer.errors import (BUSY, CANCELLED, CONFLICT, FAILED, MISSING, NEWER, NO_SPACE, NOT_INSTALLED, USAGE,
                                   InstallError)
 from nsm_installer.game import RECORD_FORMAT, Game, Lock
@@ -42,14 +43,13 @@ def free_bytes(path):
     return shutil.disk_usage(p).free
 
 
-def drive(path):
-    return Path(os.path.abspath(path)).drive.upper()
+drive = F.drive
 
 
-def default_build(product):
-    """The build folder when none is given: <%LOCALAPPDATA%/dataFolder>/build (where it goes on which drive, and
-    moving it, come with the build-step runner, issue #2)."""
-    return games.app_data(product) / "build"
+def default_build(product, game_root=None):
+    """The build folder when none is given (steps.default_build, REmix DESIGN #126): %LOCALAPPDATA%/<dataFolder>/build,
+    or on the target game's drive when it is on another."""
+    return steps.default_build(product, game_root)
 
 
 # ------------------------------------------------------------------ finding the game
@@ -166,7 +166,7 @@ def _take_out(game, unit, record, written):
     F.remove_empty_dirs(game.root, record["dirs"])
 
 
-def _install_unit(game, unit, plan, origin, log, link, progress, cancel, old, dev):
+def _install_unit(game, unit, plan, origin, log, link, meter, cancel, old, dev):
     """Write one unit's files and its record; on any error (or cancel) take the whole unit back out and re-raise."""
     product = game.product
     sources = plan["sources"]
@@ -230,16 +230,16 @@ def _install_unit(game, unit, plan, origin, log, link, progress, cancel, old, de
                     n = done - len(kept)
                     if n % 100 == 0:
                         log(f"  {unit.id}: {done}/{len(planned)} files")
-                    if progress and (n % 25 == 0 or done == len(planned)):
-                        progress({"event": "files", "unit": unit.id, "done": done, "total": len(planned)})
+                    if meter and (n % 25 == 0 or done == len(planned)):
+                        meter.files(unit.id, done, len(planned))
                     if cancel is not None and cancel.is_set():
                         raise InstallError(CANCELLED, f"installing {unit.title} was cancelled; its files were taken "
                                                       "back out", unit=unit.id)
             except BaseException:
                 pool.shutdown(wait=True, cancel_futures=True)   # nothing still writing when the unit is taken out
                 raise
-        if progress and not written:
-            progress({"event": "files", "unit": unit.id, "done": done, "total": len(planned)})
+        if meter and not written:
+            meter.files(unit.id, done, len(planned))
         digest = hashlib.sha256("".join(f"{e['path']}\t{e['sha256']}\n" for e in record["files"]).encode())
         record.update(buildId=digest.hexdigest()[:16], linked=linked, state="installed")
         F.write_json(game.record_path(unit.id), record)
@@ -252,13 +252,16 @@ def _install_unit(game, unit, plan, origin, log, link, progress, cancel, old, de
 # ------------------------------------------------------------------ install
 
 def install(product, units=None, *, game_dir=None, build=None, sources=None, force=False, allow_older=False,
-            dry_run=False, link=False, dev=False, log=lambda s: None, progress=None, cancel=None):
+            dry_run=False, link=False, dev=False, build_units=True, log=lambda s: None, progress=None, cancel=None):
     """Install (or reinstall) units: the core's id, pack ids, or "all" (= nothing given: the core and every pack that
-    has files). dev: a dev checkout's run (dev-only packs allowed, the index says so); a player's installer passes
-    False and gets released packs only. link: a pack's built files hard linked to the build (on disk once, REmix
-    DESIGN #76); shipped files are always copied. Every check runs before anything is written; returns a report."""
-    build = Path(build) if build else default_build(product)
+    has files or build steps). dev: a dev checkout's run (dev-only packs allowed, the index says so); a player's
+    installer passes False and gets released packs only. link: a pack's built files hard linked to the build (on disk
+    once, REmix DESIGN #76); shipped files are always copied. A unit with build steps that isn't built, or is stale, is
+    built first (steps.py, DESIGN #15: only its stale steps) unless build_units=False; a unit whose last build didn't
+    finish is never installed. progress: a listener for the meter's events (meter.py). Every check runs before
+    anything is written to the game (a build writes only the build folder); returns a report."""
     game = find_target(product, game_dir)
+    build = Path(build) if build else default_build(product, game.root)
     _need_reframework(product, game)
     present = game.installed()
     if (have := game.newest_version()) and newer(have, product.version) and not allow_older:
@@ -267,7 +270,7 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
                                   "Nothing was written.", installed=have, version=product.version)
     wanted = list(units or ["all"])
     if "all" in wanted:
-        every = [p.id for p in product.units()[1:] if (dev or p.released) and p.has_files(build)]
+        every = [p.id for p in product.units()[1:] if (dev or p.released) and (p.steps or p.has_files(build))]
         wanted = [product.core.id] + every + [u for u in wanted if u not in ("all", product.core.id, *every)]
     for uid in wanted:
         u = product.unit(uid)
@@ -295,6 +298,67 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
         raise InstallError(MISSING, f"{product.core.title} is not installed; install it with the pack (install "
                                     f"{product.core.id} {' '.join(p.id for p in packs)}, or install all). Nothing was "
                                     "written.")
+    builds, ctxs = _builds(product, game, build, todo, found, build_units, log)
+    _build_space(product, game, build, builds, present, link)
+    if dry_run and builds:
+        return {"game": str(game.root), "build": str(build), "dryRun": True, "version": product.version,
+                "builds": {u: st["why"] for u, st in builds.items()},
+                "units": [{"unit": u.id, "title": u.title, "files": None, "reinstall": u.id in present, "overwrites": 0,
+                           **({"source": str(found[u.id])} if u.id in found else {})} for u in todo]}
+    meter = Meter(progress) if progress else None
+    if meter:
+        meter.plan([steps.meter_part(ctxs[u], st) for u, st in builds.items()] +
+                   [{"kind": "install", "unit": u.id, "title": u.title, "files": None} for u in todo])
+    try:
+        report = _build_and_install(product, game, build, todo, builds, ctxs, present, found, force, dry_run, link,
+                                    dev, log, meter, cancel)
+    except InstallError as e:
+        if meter:
+            meter.finish(ok=False, cancelled=e.code == CANCELLED)
+        raise
+    except BaseException:
+        if meter:
+            meter.finish(ok=False)
+        raise
+    if meter:
+        meter.finish(ok=True)
+    return report
+
+
+def _builds(product, game, build, todo, found, build_units, log):
+    """({unit: its steps.state()} of the units to build first: not built or stale; {unit: its steps.Context}).
+    build_units=False builds nothing, but still refuses a unit whose last build didn't finish (REmix #192)."""
+    builds, ctxs = {}, {}
+    for unit in todo:
+        if not unit.steps:
+            continue
+        ctxs[unit.id] = ctx = steps.Context(product, unit, build, game.root, found.get(unit.id))
+        st = steps.state(ctx) if build_units else None
+        if st is None or st["current"] is not False:
+            if half := steps.unfinished(build, unit.id):
+                raise InstallError(FAILED, f"{unit.title}'s last build stopped at step {half[0]} and never finished, "
+                                           "so it is incomplete: build it again. Nothing was written.", unit=unit.id,
+                                   unfinished=half)
+            continue
+        builds[unit.id] = st
+        log(f"{unit.id}: {st['why']}; building it first")
+    return builds, ctxs
+
+
+def _build_and_install(product, game, build, todo, builds, ctxs, present, found, force, dry_run, link, dev, log,
+                       meter, cancel):
+    """Build the units that need it (the game untouched), then the install's own checks and writes."""
+    if builds:
+        steps.writable(build)
+    for uid in builds:
+        log(f"{uid}: building {product.unit(uid).title} from your games")
+        if meter:
+            meter.part("build", uid, "start")
+        steps.build(ctxs[uid], log, meter=meter, cancel=cancel)
+        if meter:
+            meter.part("build", uid, "done")
+    present = game.installed() if builds else present
+    wanted = [u.id for u in todo]
     if any(u.built_roots() for u in todo) and (stray := unowned(product, build)):
         raise InstallError(CONFLICT, f"{len(stray)} files in {build} belong to no unit (e.g. {stray[0]}): a build step "
                                      "wrote outside its unit's folders, or the build is an old layout. Rebuild into a "
@@ -330,27 +394,26 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
                            conflicts=conflicts)
     _space(game, plan, present, link, build)
     report = {"game": str(game.root), "build": str(build), "dryRun": dry_run, "version": product.version,
+              "builds": {u: st["why"] for u, st in builds.items()},
               "units": [{"unit": uid, "title": p["unit"].title, "files": len(p["sources"]), "reinstall": p["reinstall"],
                          "overwrites": len(p["changed"]) + len(p["foreign"]), "safetyCopies": len(p["foreign"]),
                          **({"source": str(p["source"])} if p["source"] else {})} for uid, p in plan.items()]}
     if dry_run:
         return report
     _not_running(product)
-    if progress:
-        progress({"event": "plan", "parts": [{"n": i + 1, "kind": "install", "unit": uid, "title": p["unit"].title,
-                                              "files": len(p["sources"])} for i, (uid, p) in enumerate(plan.items())]})
     origin_of = lambda unit: {"product": str(product.root),         # noqa: E731
                               "build": str(build) if unit.built_roots() else None}
     with Lock(game.root, product):
         try:
             for n, (uid, p) in enumerate(plan.items(), 1):
                 log(f"{uid}: {'reinstalling' if p['reinstall'] else 'installing'} {len(p['sources'])} files")
-                if progress:
-                    progress({"event": "part", "n": n, "of": len(plan), "unit": uid, "state": "start"})
-                m, w = _install_unit(game, p["unit"], p, origin_of(p["unit"]), log, link, progress, cancel,
+                if meter:
+                    meter.part("install", uid, "start")
+                    meter.files(uid, 0, len(p["sources"]))
+                m, w = _install_unit(game, p["unit"], p, origin_of(p["unit"]), log, link, meter, cancel,
                                      present.get(uid), dev)
-                if progress:
-                    progress({"event": "part", "n": n, "of": len(plan), "unit": uid, "state": "done"})
+                if meter:
+                    meter.part("install", uid, "done")
                 next(r for r in report["units"] if r["unit"] == uid).update(
                     buildId=m["buildId"], linked=m["linked"], written=w["files"], bytesWritten=w["bytes"],
                     unchanged=w["kept"])
@@ -358,6 +421,36 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
             if game.record(product.core.id) and product.index:
                 report["index"] = game.write_index(dev)
     return report
+
+
+def _build_space(product, game, build, builds, present, link):
+    """Refuse (NO_SPACE) before anything is built when a drive hasn't room (REmix DESIGN #126): building a unit takes
+    its measured size (build.measured) less what of it is built already, on the build's drive; a unit installed for
+    the first time takes its size again on the game's drive unless its files are linked from the same drive. Each
+    drive keeps SPARE free on top."""
+    need, why, where = {}, {}, {}
+
+    def add(path, n, what):
+        d = drive(path) or str(path)
+        need[d] = need.get(d, 0) + n
+        why.setdefault(d, []).append(what)
+        where.setdefault(d, path)
+    for uid in builds:
+        unit = product.unit(uid)
+        full = product.measured(uid).get("bytes") or 0
+        have = steps.unit_bytes(build, unit)
+        if full > have:
+            add(build, full - have, f"building {unit.title}")
+        if uid not in present and not (link and drive(build) == drive(game.root)):
+            add(game.root, max(full, have), f"copying {unit.title} into the game")
+    for d, n in need.items():
+        free = free_bytes(where[d])
+        if free < n + SPARE:
+            gb = lambda b: f"{b / (1 << 30):.1f} GB"     # noqa: E731
+            raise InstallError(NO_SPACE, f"not enough free space on {d}: {' and '.join(why[d])} needs about "
+                                         f"{gb(n + SPARE)} there (with {gb(SPARE)} to spare) and {gb(free)} is free. "
+                                         "Free some space. Nothing was written.", drive=d, needBytes=n + SPARE,
+                               freeBytes=free)
 
 
 def _space(game, plan, present, link, build):
@@ -380,6 +473,68 @@ def _space(game, plan, present, link, build):
                                      f"the game needs about {gb(need + SPARE)} there (with {gb(SPARE)} to spare) and "
                                      f"{gb(free)} is free. Free some space. Nothing was written.",
                            needBytes=need + SPARE, freeBytes=free)
+
+
+# ------------------------------------------------------------------ build
+
+def build(product, units=None, *, game_dir=None, build=None, sources=None, full=False, record_times=False, dev=False,
+          log=lambda s: None, meter=None, cancel=None):
+    """Build units from their steps without installing (DESIGN #15): the stale steps, or every one with full. units:
+    ids (default: every unit with build steps; dev-only packs only with dev). Each pack's source game must be found;
+    the target game too when its steps read it. record_times: then write their times and sizes into the product's
+    build.measured (a reference build). Writes only the build folder; returns a report."""
+    target = games.find(product, product.target, game_dir)
+    root = target["path"] if target["found"] else None
+    build = Path(build) if build else default_build(product, root)
+    wanted = list(units or [u.id for u in product.units() if u.steps and (dev or u.is_core or u.released)])
+    todo = []
+    for uid in wanted:
+        u = product.unit(uid)
+        if u is None or not u.steps:
+            raise InstallError(USAGE, f"{uid!r} is not a unit of {product.name} with build steps (those: "
+                                      f"{', '.join(x.id for x in product.units() if x.steps) or 'none'})")
+        todo.append(u)
+    given = _sources(sources, [u.id for u in todo if not u.is_core], product.packs)
+    ctxs = {}
+    for u in todo:
+        source = None
+        if u.source_game:
+            r = games.find(product, u.source_game, given.get(u.id))
+            if not r["found"]:
+                raise InstallError(MISSING, f"{product.game_title(u.source_game)} isn't installed on this PC (looked in: "
+                                            f"{'; '.join(r['tried'])}); {u.title} is built from it. Nothing was built.",
+                                   pack=u.id, tried=r["tried"])
+            source = r["path"]
+        ctxs[u.id] = ctx = steps.Context(product, u, build, root, source)
+        if ctx.missing():
+            raise InstallError(MISSING, not_found_message(product, target).replace("Nothing was written.",
+                                                                                   "Nothing was built."))
+    states = {uid: steps.state(ctx) for uid, ctx in ctxs.items()}
+    run = [uid for uid in ctxs if full or states[uid]["current"] is not True or states[uid]["unfinished"]]
+    report = {"build": str(build), "units": []}
+    if meter:
+        meter.plan([steps.meter_part(ctxs[uid], None if full else states[uid]) for uid in run])
+    try:
+        for uid, ctx in ctxs.items():
+            if uid not in run:
+                report["units"].append({"unit": uid, "why": states[uid]["why"], "ran": [], "seconds": 0})
+                continue
+            if meter:
+                meter.part("build", uid, "start")
+            stamp = steps.build(ctx, log, full=full, meter=meter, cancel=cancel)
+            if meter:
+                meter.part("build", uid, "done")
+            report["units"].append({"unit": uid, "why": "a full build" if full else states[uid]["why"],
+                                    "ran": stamp["ran"], "seconds": stamp["seconds"]})
+    except InstallError as e:
+        if meter:
+            meter.finish(ok=False, cancelled=e.code == CANCELLED)
+        raise
+    if meter:
+        meter.finish(ok=True)
+    if record_times:
+        report["recorded"] = steps.record_times(product, build, todo)
+    return report
 
 
 # ------------------------------------------------------------------ uninstall
@@ -493,17 +648,20 @@ def _purge(game, folders):
 
 def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev=False):
     """Everything a front end shows: the target game (found or not: never raises for that, issue #3), REFramework, and
-    per unit installed or not (complete, files missing or changed), its source game found or not, built or not."""
-    build = Path(build) if build else default_build(product)
+    per unit installed or not (complete, files missing or changed), its source game found or not, built or not, and for
+    a unit with build steps whether its build is current (steps.state: "build")."""
     tg = product.target_game
     result = games.find(product, product.target, game_dir)
+    build = Path(build) if build else default_build(product, result["path"] if result["found"] else None)
     art = games.steam_art(tg)
     out = {"product": {"id": product.id, "name": product.name, "version": product.version},
            "game": {"id": product.target, "title": tg["name"], "exe": tg["exe"], "found": result["found"],
                     "path": str(result["path"]) if result["found"] else None, "via": result["via"],
                     "tried": result["tried"], "art": str(art) if art else None, "storeUrl": tg.get("storeUrl"),
                     "running": games.game_running(tg["exe"]) if result["found"] else False},
-           "build": {"path": str(build), "exists": build.is_dir()},
+           "build": {"path": str(build), "exists": build.is_dir(), "drive": drive(build),
+                     "freeBytes": free_bytes(build),
+                     "sameDrive": bool(result["found"]) and drive(build) == drive(result["path"])},
            "core": {"id": product.core.id, "alone": product.core.d.get("alone", True)},
            "units": [], "problems": []}
     game = Game(result["path"], product) if result["found"] else None
@@ -527,6 +685,7 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
             continue                        # a dev-only pack isn't offered to players
         u = {"unit": unit.id, "kind": unit.kind, "title": unit.title, "installed": m is not None,
              "released": unit.released}
+        source = None
         if not unit.is_core:
             u["built"] = unit.has_files(build)
             u["contents"] = unit.contents
@@ -537,6 +696,14 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
                 u["sourceGame"] = {"id": unit.source_game, "title": sg["name"], "found": r["found"],
                                    "path": str(r["path"]) if r["found"] else None, "tried": r["tried"],
                                    "art": str(a) if a else None, "storeUrl": sg.get("storeUrl")}
+                source = r["path"] if r["found"] else None
+        if unit.steps:
+            ctx = steps.Context(product, unit, build, game.root if game else None, source)
+            u["build"] = steps.state(ctx)
+            u["built"] = u["build"]["built"]
+            if u["build"]["unfinished"]:
+                out["problems"].append(f"{unit.id}: its last build stopped at step {u['build']['unfinished'][0]}; "
+                                       "install it again to finish the build")
         out["units"].append(_unit_status(game, u, m, quick, out["problems"]))
     for uid, m in present.items():          # installed by an installer that knows a unit this one doesn't
         if product.unit(uid) is None:
