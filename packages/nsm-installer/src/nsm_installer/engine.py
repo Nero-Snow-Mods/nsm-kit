@@ -87,7 +87,7 @@ def _need_reframework(product, game):
 def _not_running(product):
     exe = product.target_game["exe"]
     if games.game_running(exe):
-        raise InstallError(BUSY, f"{exe} is running; close the game first. Nothing was written.")
+        raise InstallError(BUSY, f"{Path(exe).name} is running; close the game first. Nothing was written.")
 
 
 def _sources(sources, packs, known=()):

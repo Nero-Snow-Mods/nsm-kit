@@ -128,7 +128,7 @@ def reframework(product, path=None, *, game_dir=None, check=False, folder=None, 
                                      "REFramework, then try again. Nothing was written.", **report)
     exe = product.target_game["exe"]
     if games.game_running(exe):
-        raise InstallError(BUSY, f"{exe} is running; close the game first. Nothing was written.")
+        raise InstallError(BUSY, f"{Path(exe).name} is running; close the game first. Nothing was written.")
     with Lock(game.root, product):
         backup = None
         tmp = dll.with_name(dll.name + ".nsm-new")

@@ -151,9 +151,10 @@ def find(product, gid, override=None):
 
 
 def game_running(exe):
-    """True when a process of that exe name runs (Windows; False elsewhere)."""
+    """True when a process of that exe name runs (Windows; False elsewhere). exe may be a path in the game folder."""
     if os.name != "nt":
         return False
+    exe = Path(exe).name
     try:
         out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {exe}", "/NH", "/FO", "CSV"], capture_output=True,
                              text=True, timeout=20).stdout

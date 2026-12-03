@@ -113,3 +113,19 @@ def test_status_offers_locate_only_for_missing_games(world):
     g = engine.status(w.product, build=w.build)["games"]
     assert not g["tgt"]["locate"] and g["tgt"]["via"] == "picked" and not g["src2"]["locate"]
     assert g["src1"]["locate"]           # nothing given or picked for it now
+
+
+def test_exe_in_a_subfolder(world, monkeypatch):
+    """A game whose exe isn't at its folder's top (DmC: Binaries/Win32/DMC-DevilMayCry.exe): Steam's folder is the
+    game's folder, found by the exe below it."""
+    w = world
+    steam, game = fake_steam(w.tmp, 220440, "DmC", "readme.txt")
+    (game / "Binaries/Win32").mkdir(parents=True)
+    (game / "Binaries/Win32/dmc.exe").write_bytes(b"exe")
+    monkeypatch.setattr(games, "steam_roots", lambda: [steam])
+    w.edit(games={**w.product.games, "src2": {"name": "Source Two", "exe": "Binaries/Win32/dmc.exe",
+                                               "steamAppId": 220440}})
+    r = games.find(w.product, "src2")
+    assert r["found"] and r["path"] == game
+    assert engine.locate(w.product, "src2", game)["found"]
+    expect(MISSING, engine.locate, w.product, "src2", game / "Binaries")

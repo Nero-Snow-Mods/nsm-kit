@@ -334,8 +334,8 @@
     },
     "exe": {
      "type": "string",
-     "pattern": "^[^/\\\\]+$",
-     "description": "The game's exe: a folder counts as the game only with it inside."
+     "description": "The game's exe, relative to its folder (DmC: Binaries/Win32/DMC-DevilMayCry.exe): a folder counts as the game only with it there.",
+     "$ref": "#/$defs/path"
     },
     "steamAppId": {
      "type": "integer",
