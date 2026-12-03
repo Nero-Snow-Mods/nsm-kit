@@ -7,7 +7,8 @@
  "dataFolder": "Chassis",
  "games": {
   "dmc5": {"name": "Devil May Cry 5", "exe": "DevilMayCry5.exe", "steamAppId": 601150},
-  "kh": {"name": "Kingdom Hearts HD 1.5+2.5 ReMIX", "exe": "KINGDOM HEARTS II FINAL MIX.exe", "steamAppId": 2552430},
+  "kh": {"name": "Kingdom Hearts HD 1.5+2.5 ReMIX", "exe": "KINGDOM HEARTS II FINAL MIX.exe", "steamAppId": 2552430,
+         "epicLaunchExecutable": "KINGDOM HEARTS HD 1.5+2.5 ReMIX.exe"},
   "dmc": {"name": "DmC: Devil May Cry", "exe": "Binaries/Win32/DMC-DevilMayCry.exe", "steamAppId": 220440}
  },
  "target": "dmc5",
@@ -58,5 +59,5 @@
   {"name": "Lua", "license": "MIT"},
   {"name": "reframework-d2d", "license": "see its notice"}
  ],
- "notes": "A ROUGH example, to prove the schema fits the DMC5 mods (nsm-kit #7 makes the real one; JungleJim911's call). From dmc5-character-chassis tools/chassis_core/ (install.py, shared_files.py, paths.py). Games' exes and Steam ids read from SpeakingJake's Steam installs (2026-12-03): KH's exe is Kingdom Hearts II's own (Sora's source) in the collection's folder; DmC's exe sits in Binaries/Win32. Not yet known: KH's Epic AppName (it is also sold on Epic). The packs' file roots are placeholders. Not carried: the pre-0.18.0 name migration (a build step or a one-off, #7), the REFramework GC setting ChassisAudio.dll changes and its put-back on uninstall (#7), and 'newer chassis wins' (one product now; DESIGN #13 refuses an older version instead)."
+ "notes": "A ROUGH example, to prove the schema fits the DMC5 mods (nsm-kit #7 makes the real one; JungleJim911's call). From dmc5-character-chassis tools/chassis_core/ (install.py, shared_files.py, paths.py). Games' exes and Steam ids read from SpeakingJake's Steam installs (2026-12-03): KH's exe is Kingdom Hearts II's own (Sora's source) in the collection's folder; DmC's exe sits in Binaries/Win32. KH's Epic install is matched by its manifest's LaunchExecutable, as OpenKH's mod manager finds it (OpenKh.Tools.ModsManager, SetupWizardViewModel.cs); untested here, as no one owns it on Epic. The packs' file roots are placeholders. Not carried: the pre-0.18.0 name migration (a build step or a one-off, #7), the REFramework GC setting ChassisAudio.dll changes and its put-back on uninstall (#7), and 'newer chassis wins' (one product now; DESIGN #13 refuses an older version instead)."
 }

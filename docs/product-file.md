@@ -13,7 +13,7 @@ any part of a name, `?` one character, case-insensitive.
 | `id` | Lower case, `a-z0-9_-`. The records' folder in the game: `reframework/data/nsm/<id>/`. |
 | `name`, `version` | As players see them. `version` is `major.minor.patch[-pre]`; an older version never installs over a newer one unless asked (DESIGN #13). |
 | `dataFolder` | The mod's folder in `%LOCALAPPDATA%` (settings, remembered game folders, build data). Default: `id`. |
-| `games` | Every game the mod needs, by id: `name`, `exe` (relative to the game's folder, which counts only with it there), optional `steamAppId`, `epicAppName`, `storeUrl`, `folders` (DESIGN #14). |
+| `games` | Every game the mod needs, by id: `name`, `exe` (relative to the game's folder, which counts only with it there), optional `steamAppId`, `epicAppName` and/or `epicLaunchExecutable` (the exe Epic's manifest launches), `storeUrl`, `folders` (DESIGN #14). |
 | `target` | The game the mod installs into. |
 | `reframework` | `asset` (the release zip: `RE4.zip`), `page`, `file` (default `dinput8.dll`), `minBuild` (a build date or null), `required` (files an install needs; default `[file]`). Leave it out for a mod without REFramework. |
 | `core` | `id`, `title`, `files`, `alone` (offered on its own: the window reads it). Every pack needs the core; uninstalling it takes every pack. |

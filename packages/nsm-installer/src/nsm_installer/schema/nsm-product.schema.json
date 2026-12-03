@@ -346,6 +346,11 @@
      "minLength": 1,
      "description": "Epic's AppName for it (in its launcher's manifests)."
     },
+    "epicLaunchExecutable": {
+     "type": "string",
+     "minLength": 1,
+     "description": "The LaunchExecutable Epic's manifest names for it (how OpenKH finds KH HD 1.5+2.5: KINGDOM HEARTS HD 1.5+2.5 ReMIX.exe); matched as well as, or instead of, epicAppName."
+    },
     "storeUrl": {
      "type": "string",
      "pattern": "^https://"

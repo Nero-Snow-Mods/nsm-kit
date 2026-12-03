@@ -9,7 +9,7 @@ status: current
 player picked with Locate... (`nsm-install locate <game> <folder>`, remembered in `%LOCALAPPDATA%\<dataFolder>\
 settings.json`, `--forget` drops it); else the game's `steamAppId` in every Steam library (REmix's
 `libraryfolders.vdf` and `appmanifest_<id>.acf` lookup); else its `epicAppName` in Epic's launcher manifests
-(`%PROGRAMDATA%\Epic\EpicGamesLauncher\Data\Manifests\*.item`, `AppName` or `MainGameAppName`); else the product's
+(`%PROGRAMDATA%\Epic\EpicGamesLauncher\Data\Manifests\*.item`, `AppName` or `MainGameAppName`; or `epicLaunchExecutable` against `LaunchExecutable`, how OpenKH finds Kingdom Hearts' Epic install, for a game whose AppName we can't confirm); else the product's
 `folders`. The `exe` may sit below the folder (DmC's `Binaries/Win32/DMC-DevilMayCry.exe`): the folder a store names is still the game's. Each result says how it was found (`via`) and where it looked (`tried`), which `status` and refusals show.
 Steam's header picture comes from Steam's own cache, never shipped; a game never installed has none (the window's
 placeholder, issue #3). **Every game not found gets Locate...** (SpeakingJake 2026-12-03): the target game and each pack's source game alike, for an unusual folder or a store we don't search; `status` lists every game in `games` with `locate: true` only when it wasn't found. The searches stay the default; a found game shows no button. Decided 2026-12-03 (SpeakingJake, issue #5).

@@ -114,12 +114,17 @@ def epic_manifests():
     return Path(os.environ.get("PROGRAMDATA") or r"C:\ProgramData") / "Epic" / "EpicGamesLauncher" / "Data" / "Manifests"
 
 
-def epic_folders(app_name):
-    """The folders Epic installed a game in (its manifests' InstallLocation by AppName, or MainGameAppName)."""
+def epic_folders(app_name=None, launch=None):
+    """The folders Epic installed a game in: its manifests' InstallLocation, matched by AppName (or MainGameAppName),
+    or by LaunchExecutable (case-insensitive; how OpenKH finds Kingdom Hearts' Epic install)."""
     d = epic_manifests()
     for item in sorted(d.glob("*.item")) if d.is_dir() else ():
         m = F.read_json(item)
-        if isinstance(m, dict) and app_name in (m.get("AppName"), m.get("MainGameAppName")) and m.get("InstallLocation"):
+        if not isinstance(m, dict) or not m.get("InstallLocation"):
+            continue
+        by_name = app_name is not None and app_name in (m.get("AppName"), m.get("MainGameAppName"))
+        by_exe = launch is not None and str(m.get("LaunchExecutable", "")).replace("\\", "/").lower() == launch.lower()
+        if by_name or by_exe:
             yield Path(m["InstallLocation"])
 
 
@@ -142,7 +147,8 @@ def find(product, gid, override=None):
     picked = (settings(product).get("games") or {}).get(gid)
     candidates = ([(picked, "picked")] if picked else []) + \
                  ([(p, "steam") for p in steam_folder(game["steamAppId"])] if game.get("steamAppId") else []) + \
-                 ([(p, "epic") for p in epic_folders(game["epicAppName"])] if game.get("epicAppName") else []) + \
+                 ([(p, "epic") for p in epic_folders(game.get("epicAppName"), game.get("epicLaunchExecutable"))]
+                  if game.get("epicAppName") or game.get("epicLaunchExecutable") else []) + \
                  [(p, "folder") for p in game.get("folders", [])]
     for path, via in candidates:
         if r := ok(path, via):

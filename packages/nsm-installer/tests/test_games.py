@@ -129,3 +129,19 @@ def test_exe_in_a_subfolder(world, monkeypatch):
     assert r["found"] and r["path"] == game
     assert engine.locate(w.product, "src2", game)["found"]
     expect(MISSING, engine.locate, w.product, "src2", game / "Binaries")
+
+
+def test_epic_by_launch_executable(world, monkeypatch):
+    """Epic's AppName isn't always known; its manifest's LaunchExecutable finds the game too (as OpenKH does), and the
+    folder still counts only with the game's own exe in it."""
+    w = world
+    folder = w.tmp / "Epic Games" / "KH_1.5_2.5"
+    d = fake_epic(w.tmp, "SomeHash", folder, "Launcher.exe")
+    (folder / "src1.exe").write_bytes(b"exe")
+    monkeypatch.setattr(games, "epic_manifests", lambda: d)
+    w.edit(games={**w.product.games, "src1": {"name": "Source One", "exe": "src1.exe",
+                                               "epicLaunchExecutable": "launcher.exe"}})
+    r = games.find(w.product, "src1")
+    assert r["found"] and r["via"] == "epic" and r["path"] == folder
+    (folder / "src1.exe").unlink()
+    assert not games.find(w.product, "src1")["found"]
