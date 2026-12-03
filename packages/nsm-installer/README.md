@@ -16,7 +16,9 @@ Parts (each an issue):
   branding.
 - **Packager:** the portable zip (embedded Python, the mod's files, its build-step programs, credits).
 - **Finding games:** Steam libraries, Epic, and a manual folder pick.
-- **`nsm-pins`:** compares a mod's pinned nsm-kit tags with the latest; the release gate uses it.
+- **`nsm-pins`** (done, #6; DESIGN #7, #16): compares a mod's pinned nsm-kit tags with the latest and prints the
+  newer versions' notes; exits 1 on a newer patch, which the mod's release step treats as a refusal:
+  [docs/releases.md](../../docs/releases.md).
 
 Configured by the mod's `nsm-product.json` (identity and theme, target game, REFramework, units, sources, build steps,
 text, credits): data only, no code hooks (DESIGN #8).

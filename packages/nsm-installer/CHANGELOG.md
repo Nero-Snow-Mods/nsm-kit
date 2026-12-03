@@ -1,0 +1,12 @@
+# nsm-installer changes
+
+Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
+or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
+
+## 0.1.0
+Players affected: no (first release; no mod ships it yet).
+- The install engine moved from REmix: install, repair, uninstall and status per unit (DESIGN #11, #13).
+- Finding games: a folder given, the remembered pick, Steam, Epic, the product's folders (DESIGN #14).
+- `nsm-product validate` and the product file's schema (DESIGN #12).
+- The build-step runner (DESIGN #15).
+- `nsm-pins`: compares a mod's pins with nsm-kit's tags (DESIGN #7).

@@ -10,6 +10,7 @@ dependencies = []
 [project.scripts]
 nsm-install = "nsm_installer.cli:main"
 nsm-product = "nsm_installer.product:main"
+nsm-pins = "nsm_installer.pins:main"
 
 [build-system]
 requires = ["hatchling"]

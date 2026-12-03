@@ -18,8 +18,10 @@ Instructions for any Claude working in nsm-kit (SpeakingJake's or JungleJim911's
    after one real install / uninstall run in a game through a mod that uses it, said in the PR.
 4. Decisions go in `docs/design/NNN-<slug>.md` (frontmatter `number`, `title`, `status`; a "Rejected" and a "Why"
    section) and a row in `docs/design/INDEX.md`.
-5. **Releases (DESIGN #6, #7):** bump the package's `version` in its `pyproject.toml`, tag `<package>-v<version>` on
-   `main`, push the tag; the release notes say what was fixed and whether players are affected. A patch is fixes only.
+5. **Releases (DESIGN #6, #7, #16):** in the PR, bump the package's `version` in its `pyproject.toml` and add its
+   `CHANGELOG.md` section (what was fixed, a `Players affected:` line); after merging, tag `<package>-v<version>` on
+   `main` and push the tag; the `release` workflow checks it and makes the release. A patch is fixes only. Details and
+   the mods' `nsm-pins` session-start line: `docs/releases.md`.
 
 ## Rules
 1. **No game content and nothing private.** Nothing extracted or converted from any game, no community-made content,

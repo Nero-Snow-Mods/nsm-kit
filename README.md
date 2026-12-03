@@ -19,7 +19,8 @@ nsm-installer @ git+https://github.com/Nero-Snow-Mods/nsm-kit@nsm-installer-v0.1
 ```
 
 Each package has its own version and tags (`<package>-v<major>.<minor>.<patch>`): a patch is fixes only, a minor adds
-things, a major needs changes in the mod. While developing against a local checkout: `pip install -e <path>/packages/nsm-installer`.
+things, a major needs changes in the mod. Run `nsm-pins` in the mod to see newer releases and their notes; how releases
+are made and the line each mod's `CLAUDE.md` adds: [docs/releases.md](docs/releases.md). While developing against a local checkout: `pip install -e <path>/packages/nsm-installer`.
 
 ## Working on nsm-kit
 A [uv](https://docs.astral.sh/uv/) workspace: `uv sync --all-packages`, then `uv run pytest`. Decisions and why are in
