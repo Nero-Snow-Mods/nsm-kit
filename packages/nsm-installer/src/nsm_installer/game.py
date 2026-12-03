@@ -1,0 +1,194 @@
+"""A found game folder and what one product installed in it (DESIGN #13): the per-unit records in
+reframework/data/nsm/<product>/<unit>.json, checking installed files, REFramework's build, the index file and the
+install lock. Moved from REmix's remix_install/games.py (REmix main 8dc7f3cf)."""
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+from nsm_installer import __version__, games
+from nsm_installer import files as F
+from nsm_installer.errors import BUSY, FAILED, InstallError
+
+RECORD_FORMAT = 1               # a record with a newer format is never acted on
+LOCK = ".nsm-install.lock"      # in the game folder while any nsm installer writes there (every product shares it)
+LOCK_STALE = 15 * 60            # a lock older than this, or whose process is gone, was left by a run that died
+
+
+class Game:
+    """A game folder and what the product installed in it."""
+
+    def __init__(self, path, product):
+        self.root = Path(path)
+        self.product = product
+        self.records = self.root / product.records
+
+    def record_path(self, unit):
+        return self.records / f"{unit}.json"
+
+    def backup_path(self, unit, rel):
+        return self.root / self.product.backups / unit / rel
+
+    def record(self, unit):
+        path = self.record_path(unit)
+        if not path.exists():
+            return None
+        try:
+            m = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError as e:
+            raise InstallError(FAILED, f"{path} is not readable JSON ({e}); fix or remove it by hand") from e
+        if m.get("format", 0) > RECORD_FORMAT:
+            raise InstallError(FAILED, f"{path} was written by a newer installer (record format {m.get('format')}); "
+                                       f"use that installer")
+        return m
+
+    def installed(self):
+        """{unit: record}: the core first, then packs in load order (unknown ones last, by id)."""
+        units = [p.stem for p in self.records.glob("*.json")] if self.records.is_dir() else []
+        known = {u.id: u.sort_key() for u in self.product.units()}
+        units.sort(key=lambda u: known.get(u, (True, 1 << 31, u)))
+        return {u: self.record(u) for u in units}
+
+    def newest_version(self):
+        """The newest product version among the installed units' records, or None."""
+        from nsm_installer.product import newer
+        best = None
+        for m in self.installed().values():
+            v = m.get("productVersion")
+            if v and (best is None or newer(v, best)):
+                best = v
+        return best
+
+    # ---------------------------------------------------------------- REFramework
+
+    def reframework_build(self):
+        """REFramework's build read from its dinput8.dll: {"tag", "commit", "branch", "date", "time"} or None."""
+        spec = self.product.reframework
+        try:
+            return reframework_build_of((self.root / spec["file"]).read_bytes()) if spec else None
+        except OSError:
+            return None
+
+    def reframework_missing(self):
+        spec = self.product.reframework
+        return [] if not spec else [name for name in spec["required"] if not (self.root / name).exists()]
+
+    def reframework_too_old(self):
+        """The minimum build date when REFramework's build is older or can't be read, else None."""
+        need = (self.product.reframework or {}).get("minBuild")
+        if not need:
+            return None
+        build = self.reframework_build()
+        return need if not build or not build.get("date") or build["date"] < need else None
+
+    # ---------------------------------------------------------------- files
+
+    def verify(self, record, quick=False):
+        """{"missing": [...], "changed": [...]} for a record's files (quick: by size only). A file whose size and mtime
+        are still the ones its install recorded is unchanged without reading it (REmix DESIGN #114); a file still hard
+        linked to its build file is the build's own (REmix DESIGN #76)."""
+        missing, changed = [], []
+        build = Path(record["from"]["build"]) if record.get("linked") and record.get("from", {}).get("build") else None
+        for f in record["files"]:
+            path = self.root / f["path"]
+            st = F.file_stat(path)
+            if st is None:
+                missing.append(f["path"])
+            elif f.get("sha256") is None:
+                continue                  # an install that died before this file was done: nothing to compare
+            elif f.get("mtime") is not None and F.stat_key(st) == [f["size"], f["mtime"]]:
+                continue
+            elif build and F.linked_to(path, build / f["path"]):
+                continue
+            elif st.st_size != f["size"] or (not quick and F.sha256(path) != f["sha256"]):
+                changed.append(f["path"])
+        return {"missing": missing, "changed": changed}
+
+    def claimed(self):
+        """{path: unit} of every file this product's records list."""
+        return {f["path"]: u for u, m in self.installed().items() for f in m["files"]}
+
+    def found(self, pattern):
+        """Files in the game matching a pattern (walking only below its literal folders)."""
+        top = F.literal_prefix(pattern)
+        base = self.root / top
+        if not base.is_dir():
+            return []
+        return sorted(f"{top}/{rel}" if top else rel for rel in F.walk(base, base)
+                      if F.matches(pattern, f"{top}/{rel}" if top else rel))
+
+    # ---------------------------------------------------------------- the index file
+
+    def write_index(self, dev=False):
+        """The product's index file from what is installed: its packs in load order and their titles (REmix
+        DESIGN #58); "dev" when installed from a dev checkout (the mod's scripts may show dev-only things)."""
+        if not self.product.index:
+            return None
+        packs = [u for u in self.installed() if u != self.product.core.id]
+        records = self.installed()
+        data = {"writtenBy": f"nsm-installer {__version__}", "product": self.product.id,
+                "version": self.product.version, "packs": packs,
+                "titles": {u: records[u].get("title", u) for u in packs}, "dev": bool(dev)}
+        F.write_json(self.root / self.product.index, data)
+        return data
+
+    def read_index(self):
+        return F.read_json(self.root / self.product.index) if self.product.index else None
+
+
+def reframework_build_of(data):
+    """REFramework's build from a dinput8.dll's bytes: {"tag", "commit", "branch", "date" (YYYY-MM-DD), "time"}, or None.
+    The DLL has no version resource; its startup log lines are format strings, each value a NUL-ended string just
+    before its own ("v1.5.9.1\\0...Tag: {}") (REmix DESIGN #126)."""
+    def before(label):
+        at = data.find(label)
+        if at < 0:
+            return None
+        end = at
+        while end > 0 and data[end - 1] == 0:      # the padding between the value and its label
+            end -= 1
+        start = data.rfind(b"\0", 0, end) + 1
+        value = data[start:end]
+        return value.decode("ascii") if value and len(value) < 64 and value.isascii() else None
+    out = {"tag": before(b"Tag: {}"), "commit": before(b"Commit hash: {}"), "branch": before(b"Branch: {}"),
+           "time": before(b"Build time: {}")}
+    date = before(b"Build date: {}")            # DD.MM.YYYY
+    if date and re.fullmatch(r"\d\d\.\d\d\.\d{4}", date):
+        out["date"] = f"{date[6:]}-{date[3:5]}-{date[:2]}"
+    return out if out.get("date") or out.get("tag") else None
+
+
+class Lock:
+    """One install, uninstall or REFramework install at a time per game folder, across every nsm product. A lock
+    whose process is gone, or older than LOCK_STALE, is taken over."""
+
+    def __init__(self, game_root, product):
+        self.path = Path(game_root) / LOCK
+        self.product = product
+
+    def __enter__(self):
+        for _ in range(2):
+            try:
+                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                cur = F.read_json(self.path) or {}
+                try:
+                    age = time.time() - self.path.stat().st_mtime
+                except OSError:
+                    continue
+                if games.pid_alive(cur.get("pid")) and age < LOCK_STALE:
+                    raise InstallError(BUSY, f"another install is running in this game folder ({cur.get('product') or '?'}"
+                                             f", since {cur.get('at') or '?'}); try again when it is done. Nothing "
+                                             "was written.", lock=str(self.path)) from None
+                self.path.unlink(missing_ok=True)
+                continue
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"pid": os.getpid(), "product": self.product.id, "at": F.now(),
+                                    "argv": sys.argv[1:3]}))
+            return self
+        raise InstallError(BUSY, f"the install lock {self.path} could not be taken. Nothing was written.")
+
+    def __exit__(self, *exc):
+        self.path.unlink(missing_ok=True)

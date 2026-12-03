@@ -1,0 +1,217 @@
+"""nsm-install: the engine's command line (issue #1). Moved from REmix's tools/release/install.py (REmix main 8dc7f3cf).
+The window (issue #3) and a mod's dev scripts shell out to it.
+
+    nsm-install status                       # the game (found or not), REFramework, each unit; never fails for a
+                                             # game that isn't installed (issue #3)
+    nsm-install install                      # the core and every pack that has files (= install all)
+    nsm-install install base re9             # by id; an installed unit is reinstalled
+    nsm-install install re9 --source "D:/Games/RE Requiem"
+    nsm-install uninstall re9                # one pack (needs no source game)
+    nsm-install uninstall all --purge        # the whole mod, and its player data
+    nsm-install reframework [--check] [zip]  # REFramework from the player's own download, never online
+    nsm-install locate <game> <folder>       # remember where a game is (the window's Locate...); --forget
+    nsm-install validate                     # check the product file (also: nsm-product validate <file>)
+
+Every command takes --product (default: $NSM_PRODUCT, else nsm-product.json in the current folder) and --json (one
+JSON object on stdout; messages go to stderr). install and uninstall take --game-dir, --dry-run, --force and --dev;
+install takes --events (progress as JSON lines on stdout, ending with {"event": "result", ...}), --cancel-on-stdin
+(a line "cancel" on stdin, or stdin closing, cancels), --link (built files hard linked) and --allow-older; uninstall
+takes --keep-changed and --purge.
+
+Exit codes (errors.py): 0 done; 1 failed (this run's writes taken back); 2 bad arguments or product file; 3 something
+needed is missing (the game, REFramework, a source game, a build, the core); 4 not installed; 5 files in the way;
+6 busy (the game or another install running); 7 cancelled; 8 not enough free space; 9 a newer version is installed.
+"""
+import argparse
+import json
+import os
+import sys
+import threading
+import time
+
+from nsm_installer import engine, product as products, reframework as rf
+from nsm_installer.errors import CANCELLED, FAILED, OK, USAGE, InstallError
+
+
+def watch_stdin(cancel, every=0.5):
+    """--cancel-on-stdin: a front end cancels by writing "cancel", or by going away (stdin closes). On Windows the pipe
+    is polled (PeekNamedPipe), never read while empty: a thread blocked reading stdin makes Windows hold every other use
+    of that handle, and the build's steps, which inherit it, never started (REmix #428)."""
+    if os.name != "nt":
+        for line in sys.stdin:
+            if line.strip() == "cancel":
+                break
+        cancel.set()
+        return
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    handle = msvcrt.get_osfhandle(sys.stdin.fileno())
+    avail, got = wintypes.DWORD(), b""
+    while not cancel.is_set():
+        if not ctypes.windll.kernel32.PeekNamedPipe(handle, None, 0, None, ctypes.byref(avail), None):
+            break           # closed: the front end went away
+        if avail.value:
+            got += os.read(sys.stdin.fileno(), avail.value)
+            if b"cancel" in got:
+                break
+        time.sleep(every)
+    cancel.set()
+
+
+def human_status(s):
+    g = s["game"]
+    print(f"{g['title']}: " + (g["path"] if g["found"] else "NOT FOUND on this PC")
+          + ("; the game is running" if g["running"] else ""))
+    if r := s.get("reframework"):
+        print("REFramework: " + ("yes" if r["installed"] else "MISSING (" + ", ".join(r["missing"]) + ")")
+              + (f", built {r['build']['date']}" if r.get("build") and r["build"].get("date") else "")
+              + (" (too old)" if r["tooOld"] else ""))
+    for u in s["units"]:
+        line = f"  {u['unit']:<8} {u['title']}: "
+        if u["installed"]:
+            line += (f"installed {u['installedAt']}, {u['files']} files, version {u['version']}" if u["complete"]
+                     else "INCOMPLETE install")
+            if u["missing"] or u["changed"]:
+                line += f"; {len(u['missing'])} missing, {len(u['changed'])} changed"
+        else:
+            line += "not installed"
+        if sg := u.get("sourceGame"):
+            line += f"; {sg['title']} {'at ' + sg['path'] if sg['found'] else 'NOT FOUND'}"
+        if u["kind"] == "pack" and not u.get("unknown"):
+            line += "; built" if u["built"] else "; not built"
+        print(line)
+    for p in s["problems"]:
+        print(f"problem: {p}")
+
+
+def main(argv=None):
+    if os.name == "nt":
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser(prog="nsm-install", description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--product", default=os.environ.get("NSM_PRODUCT") or "nsm-product.json",
+                        help="the mod's nsm-product.json (or its folder)")
+    common.add_argument("--json", action="store_true", help="one JSON object on stdout")
+    common.add_argument("--game-dir", help="the target game's folder, when it isn't found on its own")
+    common.add_argument("--dev", action="store_true", help="a dev checkout's run: dev-only packs too")
+    building = argparse.ArgumentParser(add_help=False)
+    building.add_argument("--build", help="the build folder (default: %%LOCALAPPDATA%%/<mod>/build)")
+    building.add_argument("--source", action="append", help="a source game's folder: PATH or <pack>=PATH")
+    st = sub.add_parser("status", parents=[common, building], help="what is installed")
+    st.add_argument("--quick", action="store_true", help="compare files by size only (no hashing)")
+    ins = sub.add_parser("install", parents=[common, building], help="install or reinstall units")
+    ins.add_argument("units", nargs="*", help="the core's id, pack ids, or all (the default)")
+    ins.add_argument("--force", action="store_true", help="overwrite files changed since install or not ours "
+                                                          "(those are kept as safety copies)")
+    ins.add_argument("--allow-older", action="store_true", help="install even over a newer version")
+    ins.add_argument("--dry-run", action="store_true", help="check and plan only")
+    ins.add_argument("--link", action="store_true", help="hard link built files instead of copying them")
+    ins.add_argument("--events", action="store_true", help="progress as JSON lines on stdout, then the result")
+    ins.add_argument("--cancel-on-stdin", action="store_true",
+                     help='cancel on a line "cancel" on stdin or when stdin closes (for front ends)')
+    un = sub.add_parser("uninstall", parents=[common], help="remove units")
+    un.add_argument("units", nargs="+", help="pack ids, the core's id (the whole mod), or all")
+    un.add_argument("--force", action="store_true", help="also delete files changed since install")
+    un.add_argument("--keep-changed", action="store_true", help="leave files changed since install, remove the rest")
+    un.add_argument("--purge", action="store_true", help="with the whole mod: also its player data")
+    un.add_argument("--dry-run", action="store_true", help="check and plan only")
+    r = sub.add_parser("reframework", parents=[common], help="install REFramework from the player's own download")
+    r.add_argument("zip", nargs="?", help="REFramework's zip (or its dinput8.dll); default: the newest in Downloads")
+    r.add_argument("--check", action="store_true", help="only say what is installed and what was found")
+    r.add_argument("--downloads", help="look for the download here instead of the Downloads folder")
+    lo = sub.add_parser("locate", parents=[common], help="remember where a game is")
+    lo.add_argument("game", help="a game id of the product")
+    lo.add_argument("folder", nargs="?")
+    lo.add_argument("--forget", action="store_true", help="forget the remembered folder")
+    sub.add_parser("validate", parents=[common], help="check the product file")
+    a = ap.parse_args(argv)
+
+    events = getattr(a, "events", False)
+    a.json = a.json or events
+    say = (lambda m: print(m, file=sys.stderr)) if a.json else print
+    cancel = threading.Event()
+    progress = (lambda e: print(json.dumps(e), flush=True)) if events else None
+    if getattr(a, "cancel_on_stdin", False):
+        threading.Thread(target=watch_stdin, args=(cancel,), daemon=True).start()
+    try:
+        prod = products.load(a.product)
+        if a.cmd == "validate":
+            out = {"product": prod.id, "version": prod.version}
+        elif a.cmd == "status":
+            out = engine.status(prod, game_dir=a.game_dir, build=a.build, sources=a.source, quick=a.quick, dev=a.dev)
+        elif a.cmd == "install":
+            try:
+                out = engine.install(prod, a.units, game_dir=a.game_dir, build=a.build, sources=a.source,
+                                     force=a.force, allow_older=a.allow_older, dry_run=a.dry_run, link=a.link,
+                                     dev=a.dev, log=say, progress=progress, cancel=cancel)
+            except KeyboardInterrupt:
+                cancel.set()
+                raise InstallError(CANCELLED, "cancelled") from None
+        elif a.cmd == "uninstall":
+            out = engine.uninstall(prod, a.units, game_dir=a.game_dir, force=a.force, keep_changed=a.keep_changed,
+                                   purge=a.purge, dry_run=a.dry_run, dev=a.dev, log=say)
+        elif a.cmd == "reframework":
+            out = {"reframework": rf.reframework(prod, a.zip, game_dir=a.game_dir, check=a.check, folder=a.downloads,
+                                                 log=say)}
+        else:
+            if not a.forget and not a.folder:
+                raise InstallError(USAGE, "give the game's folder, or --forget")
+            out = {"located": engine.locate(prod, a.game, a.folder, forget=a.forget)}
+    except InstallError as e:
+        if events:
+            print(json.dumps({"event": "result", "ok": False, "code": e.code, "error": e.message, **e.details}))
+        elif a.json:
+            print(json.dumps({"ok": False, "code": e.code, "error": e.message, **e.details}, indent=1))
+        else:
+            print(f"error: {e.message}", file=sys.stderr)
+        return e.code
+    except Exception as e:      # an install already took back what it wrote (engine._install_unit)
+        if a.json:
+            print(json.dumps({**({"event": "result"} if events else {}), "ok": False, "code": FAILED,
+                              "error": f"{type(e).__name__}: {e}"}, indent=None if events else 1))
+            return FAILED
+        raise
+    if events:
+        print(json.dumps({"event": "result", "ok": True, "code": OK, **out}))
+    elif a.json:
+        print(json.dumps({"ok": True, "code": OK, **out}, indent=1))
+    elif a.cmd == "status":
+        human_status(out)
+    elif a.cmd == "validate":
+        print(f"{a.product}: ok ({out['product']} {out['version']})")
+    elif a.cmd == "reframework":
+        r = out["reframework"]
+        have = r.get("build") or r.get("installed") or {}
+        now = f"{have.get('tag') or '?'} built {have['date']}" if have.get("date") else "none"
+        got = r.get("found") or {}
+        offer = f"; found {got['path']} (built {got['build'].get('date')})" if got else ""
+        print(f"REFramework: {now}{offer}: "
+              + {"installed": "installed" if r["changed"] else "in place", "missing": "missing",
+                 "older": "older than the download, an update is offered", "same": "the same as the download",
+                 "newer": "newer than the download, left alone"}[r["state"]]
+              + ("" if got or r["changed"] else f" (download {r['asset']} from {r['page']})"))
+    elif a.cmd == "locate":
+        lo = out["located"]
+        print(f"{lo['game']}: " + (f"{lo['path']} ({lo['via']})" if lo["found"] else "not found"))
+    else:
+        verb = "would " + a.cmd if out["dryRun"] else a.cmd + "ed"
+        for u in out["units"]:
+            extra = ""
+            if a.cmd == "install":
+                extra = (" (reinstall)" if u["reinstall"] else "") + (f", from {u['source']}" if "source" in u else "")
+                extra += f", overwriting {u['overwrites']}" if u["overwrites"] else ""
+                extra += f", {u['written']} written, {u['unchanged']} unchanged" if "written" in u else ""
+            elif u.get("kept"):
+                extra = f", kept {len(u['kept'])} changed files"
+            print(f"{verb} {u['unit']}: {u['files']} files{extra}")
+        if out.get("purged") is not None:
+            print(f"purged {len(out['purged'])} files of player data")
+    return OK
+
+
+if __name__ == "__main__":
+    sys.exit(main())

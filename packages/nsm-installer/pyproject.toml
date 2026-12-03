@@ -1,11 +1,15 @@
 [project]
 name = "nsm-installer"
-version = "0.0.1"
+version = "0.1.0"
 description = "Nero Snow Mods' player installer: one engine, window and packager for every mod, configured by nsm-product.json."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
 dependencies = []
+
+[project.scripts]
+nsm-install = "nsm_installer.cli:main"
+nsm-product = "nsm_installer.product:main"
 
 [build-system]
 requires = ["hatchling"]

@@ -1,0 +1,62 @@
+{
+ "$schema": "../../packages/nsm-installer/src/nsm_installer/schema/nsm-product.schema.json",
+ "format": 1,
+ "id": "dmc5-chassis",
+ "name": "DMC5 Character Chassis",
+ "version": "0.19.0",
+ "dataFolder": "Chassis",
+ "games": {
+  "dmc5": {"name": "Devil May Cry 5", "exe": "DevilMayCry5.exe", "steamAppId": 601150},
+  "kh": {"name": "Kingdom Hearts HD 1.5+2.5 ReMIX", "exe": "UNKNOWN-kh.exe"},
+  "dmc": {"name": "DmC: Devil May Cry", "exe": "UNKNOWN-dmc.exe", "steamAppId": 220440}
+ },
+ "target": "dmc5",
+ "reframework": {
+  "asset": "DMC5.zip",
+  "page": "https://github.com/praydog/REFramework/releases/latest",
+  "minBuild": null
+ },
+ "core": {
+  "id": "chassis",
+  "title": "Character Chassis",
+  "alone": true,
+  "files": [
+   {"from": "reframework", "to": "reframework"},
+   {"built": "natives/x64/ui/gui/ui2100",
+    "note": "The select screen, made on the player's PC from DMC5's own ui2121.gui by chassis-forge (a build step, issue #2)."}
+  ]
+ },
+ "packs": [
+  {"id": "sora", "title": "Sora (Kingdom Hearts II)", "sourceGame": "kh", "order": 1,
+   "files": [{"built": "natives/x64/khsora"}, {"from": "packs/sora/reframework", "to": "reframework"}]},
+  {"id": "dmcdante", "title": "Dante (DmC)", "sourceGame": "dmc", "order": 2,
+   "files": [{"built": "natives/x64/dmcdante"}, {"from": "packs/dmcdante/reframework", "to": "reframework"}]}
+ ],
+ "ownFolders": ["reframework/data/ChassisRoster/chassis"],
+ "playerData": ["reframework/data/ChassisRoster/profile"],
+ "shared": [
+  {"pattern": "natives/x64/ui/**/ui2121.gui.*", "what": "player select panels"},
+  {"pattern": "natives/x64/ui/**/ui4004.gui.*", "what": "controls page tabs"},
+  {"pattern": "natives/x64/ui/**/ui2004.gui.*", "what": "mission prep player panel, Customize"},
+  {"pattern": "natives/x64/ui/**/ui3105.gui.*", "what": "player panel"},
+  {"pattern": "natives/x64/ui/**/ui8000.gui.*", "what": "main menu player panel, Customize"},
+  {"pattern": "natives/x64/ui/**/ui8001.gui.*", "what": "menu player panel"},
+  {"pattern": "natives/x64/ui/**/ui8010.gui.*", "what": "Customize entry"},
+  {"pattern": "natives/x64/ui/**/ui8011.gui.*", "what": "menu player panel"},
+  {"pattern": "natives/x64/ui/**/ui5010.gui.*", "what": "Gallery, Jukebox rows and SET boxes"}
+ ],
+ "neverLoose": [
+  {"pattern": "natives/x64/ui/**/ui4004.gui.*",
+   "why": "a loose ui4004.gui hangs DMC5's mission loads; the controls page keeps DMC5's own tabs"}
+ ],
+ "credits": [
+  {"name": "REFramework", "what": "The mod loader, from the player's own download", "license": "MIT",
+   "url": "https://github.com/praydog/REFramework"},
+  {"name": "RE-Engine-Lib", "what": "RE Engine file writers in the Forge converters", "license": "MIT",
+   "url": "https://github.com/kagenocookie/RE-Engine-Lib"},
+  {"name": "miniaudio", "license": "see its notice"},
+  {"name": "Lua", "license": "MIT"},
+  {"name": "reframework-d2d", "license": "see its notice"}
+ ],
+ "notes": "A ROUGH example, to prove the schema fits the DMC5 mods (nsm-kit #7 makes the real one; JungleJim911's call). From dmc5-character-chassis tools/chassis_core/ (install.py, shared_files.py, paths.py). Not yet known, so marked UNKNOWN: the exe names of Kingdom Hearts HD 1.5+2.5 ReMIX and DmC, KH's Steam app id and both games' Epic AppNames (KH is also on Epic). The packs' file roots are placeholders. Not carried: the pre-0.18.0 name migration (a build step or a one-off, #7), the REFramework GC setting ChassisAudio.dll changes and its put-back on uninstall (#7), and 'newer chassis wins' (one product now; DESIGN #13 refuses an older version instead)."
+}

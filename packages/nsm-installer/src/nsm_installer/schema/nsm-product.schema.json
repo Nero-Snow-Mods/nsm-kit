@@ -1,0 +1,462 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/Nero-Snow-Mods/nsm-kit/packages/nsm-installer/nsm-product.schema.json",
+ "title": "nsm-product.json",
+ "description": "What one mod's installer installs, and how it looks: data only (nsm-kit DESIGN #8). Checked by `nsm-product validate`: this schema, then the rules a schema can't say (product.py). Paths in the game are relative to the game folder, posix, never `..`. docs/product-file.md explains every field.",
+ "type": "object",
+ "required": [
+  "format",
+  "id",
+  "name",
+  "version",
+  "games",
+  "target",
+  "core"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "$schema": {
+   "type": "string"
+  },
+  "format": {
+   "const": 1,
+   "description": "This file's format; an installer refuses a newer one."
+  },
+  "id": {
+   "$ref": "#/$defs/id",
+   "description": "The product's id: its records' folder in the game (reframework/data/nsm/<id>/)."
+  },
+  "name": {
+   "type": "string",
+   "minLength": 1,
+   "description": "The mod's name, as players see it."
+  },
+  "version": {
+   "type": "string",
+   "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$",
+   "description": "The mod's version (major.minor.patch, optional -pre). An older version never installs over a newer one unless asked (DESIGN #13)."
+  },
+  "dataFolder": {
+   "type": "string",
+   "pattern": "^[^\\\\/:*?\"<>|]+$",
+   "description": "The mod's folder under %LOCALAPPDATA% (its settings, remembered game folders, build data). Default: the id."
+  },
+  "links": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "string",
+    "pattern": "^https://"
+   },
+   "description": "Links the window opens in the browser (home, releases, issues, ...): window issue #3."
+  },
+  "theme": {
+   "type": "object",
+   "description": "The window's look (window issue #3): accent colours, logo. Default: REmix's.",
+   "additionalProperties": false,
+   "properties": {
+    "accent": {
+     "$ref": "#/$defs/colour"
+    },
+    "accentText": {
+     "$ref": "#/$defs/colour"
+    },
+    "background": {
+     "$ref": "#/$defs/colour"
+    },
+    "logo": {
+     "$ref": "#/$defs/path"
+    }
+   }
+  },
+  "text": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "string"
+   },
+   "description": "The window's string table (window issue #3): every label by key; defaults in English."
+  },
+  "credits": {
+   "type": "array",
+   "description": "Third-party code and tools the mod ships or runs, shown in the window and written into the zip (CLAUDE.md rule 5).",
+   "items": {
+    "type": "object",
+    "required": [
+     "name",
+     "license"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "type": "string",
+      "minLength": 1
+     },
+     "what": {
+      "type": "string"
+     },
+     "license": {
+      "type": "string",
+      "minLength": 1
+     },
+     "url": {
+      "type": "string",
+      "pattern": "^https://"
+     },
+     "notice": {
+      "$ref": "#/$defs/path",
+      "description": "Its notice or licence file, relative to the product file."
+     }
+    }
+   }
+  },
+  "games": {
+   "type": "object",
+   "minProperties": 1,
+   "propertyNames": {
+    "$ref": "#/$defs/id"
+   },
+   "additionalProperties": {
+    "$ref": "#/$defs/game"
+   },
+   "description": "Every game the mod needs: the target and each pack's source game, by id."
+  },
+  "target": {
+   "$ref": "#/$defs/id",
+   "description": "The game the mod installs into (a key of games)."
+  },
+  "reframework": {
+   "type": "object",
+   "required": [
+    "asset",
+    "page"
+   ],
+   "additionalProperties": false,
+   "description": "REFramework, installed from the player's own download, never online (DESIGN #4).",
+   "properties": {
+    "asset": {
+     "type": "string",
+     "pattern": "^[^/\\\\]+\\.zip$",
+     "description": "The release zip's name for this game (RE4.zip, DMC5.zip)."
+    },
+    "file": {
+     "type": "string",
+     "default": "dinput8.dll",
+     "description": "The one file installed from it."
+    },
+    "page": {
+     "type": "string",
+     "pattern": "^https://",
+     "description": "Where the player downloads it."
+    },
+    "minBuild": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+     "description": "The oldest REFramework build date the mod runs on; null = none known."
+    },
+    "required": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/path"
+     },
+     "description": "Files that must be in the game folder for an install (default: [file])."
+    }
+   }
+  },
+  "core": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "title",
+    "files"
+   ],
+   "description": "The mod's core: every pack needs it; uninstalling it takes every pack first.",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1
+    },
+    "files": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/files"
+     }
+    },
+    "steps": {
+     "type": "array",
+     "description": "Its build steps: programs run on the player's PC (DESIGN #2; build-step runner issue #2)."
+    },
+    "notes": {
+     "type": "string"
+    },
+    "alone": {
+     "type": "boolean",
+     "description": "Whether the core is offered on its own (the DMC5 chassis: yes; REmix's base: no, only with a pack). The engine installs it alone either way; the window reads this."
+    }
+   }
+  },
+  "packs": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/pack"
+   },
+   "description": "Each pack: a unit installed on top of the core."
+  },
+  "packFiles": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/files"
+   },
+   "description": "The files of a pack that lists none of its own; {unit} is the pack's id."
+  },
+  "build": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "The build folder (build-step runner issue #2).",
+   "properties": {
+    "ignore": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/pattern"
+     },
+     "description": "Build files no unit installs on purpose (the build's own index); any other file outside every unit refuses an install."
+    }
+   }
+  },
+  "ownFolders": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/path"
+   },
+   "description": "Folders in the game only this mod writes in: emptied ones are removed on uninstall, up to these."
+  },
+  "index": {
+   "type": "object",
+   "required": [
+    "path"
+   ],
+   "additionalProperties": false,
+   "description": "A file the installer writes from what is installed (the packs in load order and their titles), for the mod's scripts; never part of a unit (REmix DESIGN #58).",
+   "properties": {
+    "path": {
+     "$ref": "#/$defs/path"
+    }
+   }
+  },
+  "playerData": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/path"
+   },
+   "description": "Folders the mod writes while playing (scores, settings, logs): no unit's, kept on uninstall unless --purge with the whole mod (REmix DESIGN #60)."
+  },
+  "shared": {
+   "type": "array",
+   "description": "Files only this mod may write (DESIGN #13; the DMC5 chassis's shared screens): status names another writer's copy.",
+   "items": {
+    "type": "object",
+    "required": [
+     "pattern"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "pattern": {
+      "$ref": "#/$defs/pattern"
+     },
+     "what": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "neverLoose": {
+   "type": "array",
+   "description": "Files that must never be loose in the game (DESIGN #13; the DMC5 chassis's ui4004): no unit may install one, none is ever put back, status flags one found.",
+   "items": {
+    "type": "object",
+    "required": [
+     "pattern",
+     "why"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "pattern": {
+      "$ref": "#/$defs/pattern"
+     },
+     "why": {
+      "type": "string",
+      "minLength": 1
+     }
+    }
+   }
+  },
+  "notes": {
+   "type": "string"
+  }
+ },
+ "$defs": {
+  "id": {
+   "type": "string",
+   "pattern": "^[a-z0-9][a-z0-9_-]*$"
+  },
+  "colour": {
+   "type": "string",
+   "pattern": "^#[0-9a-fA-F]{6}$"
+  },
+  "path": {
+   "type": "string",
+   "minLength": 1,
+   "pattern": "^(?![a-zA-Z]:)(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\\\]+$",
+   "description": "A relative posix path, never `..`."
+  },
+  "pattern": {
+   "type": "string",
+   "minLength": 1,
+   "pattern": "^(?![a-zA-Z]:)(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\\\]+$",
+   "description": "A relative path pattern: `**/` any folders, `*` any part of a name, `?` one character; case-insensitive."
+  },
+  "game": {
+   "type": "object",
+   "required": [
+    "name",
+    "exe"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 1
+    },
+    "exe": {
+     "type": "string",
+     "pattern": "^[^/\\\\]+$",
+     "description": "The game's exe: a folder counts as the game only with it inside."
+    },
+    "steamAppId": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "epicAppName": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Epic's AppName for it (in its launcher's manifests)."
+    },
+    "storeUrl": {
+     "type": "string",
+     "pattern": "^https://"
+    },
+    "folders": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Folders to try after the stores (absolute)."
+    }
+   }
+  },
+  "files": {
+   "oneOf": [
+    {
+     "type": "object",
+     "required": [
+      "from",
+      "to"
+     ],
+     "additionalProperties": false,
+     "description": "Files shipped with the mod: under `from` (relative to the product file) matching `include` (default every file), installed under `to`.",
+     "properties": {
+      "from": {
+       "$ref": "#/$defs/path"
+      },
+      "to": {
+       "$ref": "#/$defs/path"
+      },
+      "include": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "$ref": "#/$defs/pattern"
+       }
+      },
+      "note": {
+       "type": "string"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "built"
+     ],
+     "additionalProperties": false,
+     "description": "Every file under `built` in the build folder, installed at the same path in the game (REmix DESIGN #59).",
+     "properties": {
+      "built": {
+       "$ref": "#/$defs/path"
+      },
+      "note": {
+       "type": "string"
+      }
+     }
+    }
+   ]
+  },
+  "pack": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "title"
+   ],
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1
+    },
+    "files": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/files"
+     }
+    },
+    "steps": {
+     "type": "array",
+     "description": "Its build steps: programs run on the player's PC (DESIGN #2; build-step runner issue #2)."
+    },
+    "notes": {
+     "type": "string"
+    },
+    "sourceGame": {
+     "$ref": "#/$defs/id",
+     "description": "The game the pack is built from on the player's PC (a key of games): it must be found to install the pack."
+    },
+    "order": {
+     "type": "integer",
+     "description": "Its place in the load order (the index file, lists); then by id."
+    },
+    "released": {
+     "type": "boolean",
+     "description": "false: a dev-only pack, left out of the player's installer (REmix DESIGN #94). Default true."
+    },
+    "contents": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "description": "What the pack adds, by kind (characters, stages), for the window."
+    }
+   }
+  }
+ }
+}
