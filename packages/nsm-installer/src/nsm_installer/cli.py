@@ -4,9 +4,9 @@ The window (issue #3) and a mod's dev scripts shell out to it.
     nsm-install status                       # the game (found or not), REFramework, each unit; never fails for a
                                              # game that isn't installed (issue #3)
     nsm-install install                      # the core and every pack that has files (= install all)
-    nsm-install install base re9             # by id; an installed unit is reinstalled
-    nsm-install install re9 --source "D:/Games/RE Requiem"
-    nsm-install uninstall re9                # one pack (needs no source game)
+    nsm-install install base pack1           # by id; an installed unit is reinstalled
+    nsm-install install pack1 --source "D:/Games/Source Game"
+    nsm-install uninstall pack1              # one pack (needs no source game)
     nsm-install uninstall all --purge        # the whole mod, and its player data
     nsm-install reframework [--check] [zip]  # REFramework from the player's own download, never online
     nsm-install locate <game> <folder>       # remember where a game is (the window's Locate...); --forget
