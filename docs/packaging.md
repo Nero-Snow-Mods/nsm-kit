@@ -109,6 +109,10 @@ From REmix's wiki page on the packaged installer, and what this move found. Test
 - **A security-only Python has no embeddable package** (3.12 now): package with a Python in bugfix support
   that nsm-installer has Python's notices for (`packaged/python/incorporated-<x.y>.txt`; 3.14 now). Adding a version:
   make the file from that version's `Doc/license.rst`, as the 3.14 one says at its top.
+- **Windows PowerShell started from PowerShell 7 can't check a signature** (CI, 2026-12-03): it inherits PS7's
+  `PSModulePath`, can't load the module `Get-AuthenticodeSignature` is in, and prints nothing; the signer check
+  starts it without that variable and names the error if it reads nothing.
+- **A uv venv has no pip**: nsm-package installs lib/ with pip, so it is in nsm-kit's dev group; a mod's venv needs it.
 - **A user folder in a binary hides in UTF-16** (REmix #1881): REmix's check for the UTF-16 form could never match
   (it wanted `C:` then a zero byte; UTF-16 writes `C`, 0, `:`, 0); fixed here (`test_leaks`).
 - **Run from inside the zip** (REmix #472): Windows runs the exe from a temp folder named for the zip, and our files
