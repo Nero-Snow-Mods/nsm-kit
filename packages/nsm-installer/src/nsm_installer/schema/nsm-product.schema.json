@@ -189,7 +189,10 @@
     },
     "steps": {
      "type": "array",
-     "description": "Its build steps: programs run on the player's PC (DESIGN #2; build-step runner issue #2)."
+     "items": {
+      "$ref": "#/$defs/step"
+     },
+     "description": "Its build steps (DESIGN #2, #15): programs run in order on the player's PC, each writing into the build folder; only stale ones rerun. docs/build-steps.md."
     },
     "notes": {
      "type": "string"
@@ -217,7 +220,7 @@
   "build": {
    "type": "object",
    "additionalProperties": false,
-   "description": "The build folder (build-step runner issue #2).",
+   "description": "The build folder (DESIGN #15): %LOCALAPPDATA%/<dataFolder>/build, or <the game's drive>:/<dataFolder>/build when the game is on another drive.",
    "properties": {
     "ignore": {
      "type": "array",
@@ -225,6 +228,10 @@
       "$ref": "#/$defs/pattern"
      },
      "description": "Build files no unit installs on purpose (the build's own index); any other file outside every unit refuses an install."
+    },
+    "measured": {
+     "$ref": "#/$defs/path",
+     "description": "A JSON file beside the product file with what a reference build measured, per unit: {\"<unit>\": {\"seconds\": {\"<step name>\": s}, \"bytes\": n}} (`nsm-install build --record-times` writes it): the meter's weights and the free-space check (DESIGN #15)."
     }
    }
   },
@@ -434,7 +441,10 @@
     },
     "steps": {
      "type": "array",
-     "description": "Its build steps: programs run on the player's PC (DESIGN #2; build-step runner issue #2)."
+     "items": {
+      "$ref": "#/$defs/step"
+     },
+     "description": "Its build steps (DESIGN #2, #15): programs run in order on the player's PC, each writing into the build folder; only stale ones rerun. docs/build-steps.md."
     },
     "notes": {
      "type": "string"
@@ -462,6 +472,61 @@
      "description": "What the pack adds, by kind (characters, stages), for the window."
     }
    }
+  },
+  "step": {
+   "type": "object",
+   "required": [
+    "run"
+   ],
+   "additionalProperties": false,
+   "description": "One build step: a program run as its own process (DESIGN #2), its working folder the product file's. Placeholders in run and reads: {python} (the installer's own Python), {product} (the product file's folder), {build} (the build folder), {target} (the target game's folder), {source} (a pack's source game's folder), {unit} (the unit's id).",
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "description": "How the player and the measured file name it. Default: the program's name and its own switches (no placeholders)."
+    },
+    "run": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "string"
+     },
+     "description": "The command line: the program, then its arguments. A program relative to the product file's folder is run from there."
+    },
+    "trace": {
+     "type": "boolean",
+     "description": "A Python step (run starting {python} <script.py>) run under nsm_installer.trace, which reports every file it read (REmix's step_trace)."
+    },
+    "reads": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/readPattern"
+     },
+     "description": "Files it reads: patterns in the product's folder, or after {target}/, {source}/ or {build}/. The product's are hashed, the games' compared by size and time; a step whose files changed reruns. A step may report more as it runs (@@nsm read lines)."
+    },
+    "writes": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/pattern"
+     },
+     "description": "Where in the build it may write (patterns). Default: its unit's built folders. A file written anywhere else fails the step."
+    },
+    "seconds": {
+     "type": "number",
+     "minimum": 0,
+     "description": "Its expected time on a typical PC: its weight in the progress bar until this PC or the measured file has one."
+    },
+    "notes": {
+     "type": "string"
+    }
+   }
+  },
+  "readPattern": {
+   "type": "string",
+   "minLength": 1,
+   "pattern": "^(\\{(product|build|target|source)\\}/)?(?![a-zA-Z]:)(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\\\{}]+$",
+   "description": "A read pattern: a pattern relative to the product file's folder, or {target}/, {source}/, {build}/ and a pattern there."
   }
  }
 }

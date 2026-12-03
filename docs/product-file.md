@@ -21,6 +21,7 @@ any part of a name, `?` one character, case-insensitive.
 | `packFiles` | The `files` of a pack that lists none; `{unit}` is the pack's id. |
 | `files` items | Shipped: `{"from": "<folder beside the product file>", "to": "<folder in the game>", "include": [patterns]}`. Built: `{"built": "<root in the build folder>"}`, installed at the same path in the game. |
 | `build.ignore` | Build files no unit installs on purpose; any other file outside every unit refuses an install. |
+| `build.measured` | A JSON file beside the product file with a reference build's step times and unit sizes (`nsm-install build --full --record-times` writes it): the bar's weights and the free-space check. |
 | `ownFolders` | Folders only this mod writes in; emptied ones are removed on uninstall, up to these. |
 | `index` | `{"path": ...}`: a file the installer writes from what is installed (`packs` in order, `titles`, `product`, `version`, `dev`), for the mod's scripts. |
 | `playerData` | Folders written while playing; kept on uninstall unless `--purge` with the whole mod. |
@@ -28,13 +29,14 @@ any part of a name, `?` one character, case-insensitive.
 | `neverLoose` | `{"pattern", "why"}`: files that must never be loose in the game; no unit may install one, status flags one. |
 | `links`, `theme`, `text`, `credits` | The window's (issue #3): links opened in the browser, accent colours and logo, the string table, third-party credits (`name`, `license`, `what`, `url`, `notice`). |
 | `notes`, unit `notes`, file `note` | Free text. |
-| unit `steps` | The build steps (DESIGN #2): defined by the build-step runner, issue #2. |
+| unit `steps` | The build steps (DESIGN #2, #15): each `run` (a command line), `reads`, `writes`, `seconds`, `name`, `trace`. [Build steps](build-steps.md) explains them and the `@@nsm` protocol. |
 
 ## The engine's command line
 
 ```
 nsm-install status [--json] [--quick]
-nsm-install install [units...] [--force] [--allow-older] [--dry-run] [--link] [--events] [--cancel-on-stdin]
+nsm-install install [units...] [--force] [--allow-older] [--dry-run] [--link] [--no-build] [--events] [--cancel-on-stdin]
+nsm-install build [units...] [--full] [--record-times] [--events] [--cancel-on-stdin]
 nsm-install uninstall <units|all> [--keep-changed] [--force] [--purge] [--dry-run]
 nsm-install reframework [zip] [--check]
 nsm-install locate <game> <folder> | --forget
@@ -42,6 +44,6 @@ nsm-install validate
 ```
 
 Every command takes `--product` (default `$NSM_PRODUCT`, else `nsm-product.json` here), `--game-dir`, `--json` and
-`--dev`; install and status take `--build` and `--source <pack>=<folder>`. Exit codes: 0 done, 1 failed (taken back),
+`--dev`; install, build and status take `--build` and `--source <pack>=<folder>`. Exit codes: 0 done, 1 failed (taken back),
 2 bad arguments or product file, 3 missing (game, REFramework, source game, build, core), 4 not installed, 5 files in
 the way, 6 busy, 7 cancelled, 8 no space, 9 a newer version installed.
