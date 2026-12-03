@@ -14,3 +14,7 @@ One note per decision, with the options rejected and why. Cite as DESIGN #n.
 | [8](008-data-only-product-file.md) | A mod customises its installer only through a data-only `nsm-product.json`. |
 | [9](009-remix-switches-before-v1.md) | REmix switches to nsm-installer before its v1 release; the installer starts as a move of REmix's code. |
 | [10](010-slim-remix-workflow.md) | nsm-kit uses a slim copy of REmix's workflow, on the same board. |
+| [11](011-engine-moved-from-remix.md) | The install engine is REmix's, moved: a core and packs from the product file, a fresh per-unit record, `nsm-install` with REmix's exit codes, status that works without the game. |
+| [12](012-product-file-schema-and-validator.md) | `nsm-product.json` has a JSON Schema and a standard-library validator (`nsm-product validate`). |
+| [13](013-safety-copies-newer-wins-shared-files.md) | Not-ours files refused (`--force` keeps a safety copy), changed files refuse an uninstall, no older over newer, shared and never-loose files as data, records in `reframework/data/nsm/<product>/`. |
+| [14](014-finding-games.md) | A game is found by a folder given, the remembered pick, Steam, Epic, then the product's folders. |

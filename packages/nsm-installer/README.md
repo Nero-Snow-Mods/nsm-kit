@@ -3,10 +3,12 @@
 The player installer every Nero Snow Mods release ships, branded per mod. Moved from Resident Evil REmix's installer
 and made game-agnostic (DESIGN #1-#4, #8, #9).
 
-Planned parts (each an issue):
-- **Engine:** install, repair, uninstall and status per unit (a mod's core and its packs), with manifests, the
-  game-running and install locks, and REFramework checks per game. A command line with JSON output and exit codes;
-  the window is a thin shell on it.
+Parts (each an issue):
+- **Engine** (done, #1; DESIGN #11, #13): install, repair, uninstall and status per unit (a mod's core and its
+  packs), with per-unit records, safety copies, the game-running and install locks, and REFramework from the player's
+  own download. The command line `nsm-install` (JSON output, `--events`, exit codes); the window is a thin shell on it.
+- **Product file** (done, #1; DESIGN #12): the schema and `nsm-product validate`. Fields:
+  [docs/product-file.md](../../docs/product-file.md).
 - **Build-step runner:** runs a mod's build steps as programs, reads their `@@nsm {...}` progress lines, weights the
   progress bar by measured times, reruns only steps whose inputs changed, cancels and takes back a failed run's writes.
 - **Window:** a local web page in an Edge app window; theme, text and credits from the product file, Nero Snow Mods
@@ -17,3 +19,6 @@ Planned parts (each an issue):
 
 Configured by the mod's `nsm-product.json` (identity and theme, target game, REFramework, units, sources, build steps,
 text, credits): data only, no code hooks (DESIGN #8).
+
+Moved from Resident Evil REmix's installer at REmix main `8dc7f3cf` (`src/installer/remix_install/`,
+`tools/release/install.py`, `tools/check/install_cases/`); REmix's git history is not carried (DESIGN #9).

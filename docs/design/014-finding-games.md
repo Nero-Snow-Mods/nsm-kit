@@ -1,0 +1,26 @@
+---
+number: 14
+title: "A game is found by a folder given, then the player's remembered pick, then Steam, then Epic, then the product's folders; only a folder with the game's exe counts."
+status: current
+---
+# DESIGN #14: A game is found by a folder given, then the player's remembered pick, then Steam, then Epic, then the product's folders; only a folder with the game's exe counts.
+
+`nsm_installer.games.find` (issue #5): `--game-dir` / `--source` when given (and then only that); else the folder the
+player picked with Locate... (`nsm-install locate <game> <folder>`, remembered in `%LOCALAPPDATA%\<dataFolder>\
+settings.json`, `--forget` drops it); else the game's `steamAppId` in every Steam library (REmix's
+`libraryfolders.vdf` and `appmanifest_<id>.acf` lookup); else its `epicAppName` in Epic's launcher manifests
+(`%PROGRAMDATA%\Epic\EpicGamesLauncher\Data\Manifests\*.item`, `AppName` or `MainGameAppName`); else the product's
+`folders`. Each result says how it was found (`via`) and where it looked (`tried`), which `status` and refusals show.
+Steam's header picture comes from Steam's own cache, never shipped; a game never installed has none (the window's
+placeholder, issue #3). Decided 2026-12-03 (SpeakingJake, issue #5).
+
+## Rejected
+- **The pick last, as the issue first listed it:** a player who picked a folder did so on purpose (a second, modding
+  copy); the stores would win over that choice. A pick that no longer holds the exe falls through to the stores.
+- **REmix's `defaultInstall` first:** Steam's default folder is found through Steam anyway; a product that needs a
+  fixed folder lists it in `folders`.
+- **GOG and other stores now:** none of our games' players need it yet; another store is a new lookup here and a new
+  key in `games`.
+
+## Why
+Most players find the game with no clicks; the rest pick it once and are never asked again.
