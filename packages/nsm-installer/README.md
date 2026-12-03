@@ -9,8 +9,9 @@ Parts (each an issue):
   own download. The command line `nsm-install` (JSON output, `--events`, exit codes); the window is a thin shell on it.
 - **Product file** (done, #1; DESIGN #12): the schema and `nsm-product validate`. Fields:
   [docs/product-file.md](../../docs/product-file.md).
-- **Build-step runner:** runs a mod's build steps as programs, reads their `@@nsm {...}` progress lines, weights the
-  progress bar by measured times, reruns only steps whose inputs changed, cancels and takes back a failed run's writes.
+- **Build-step runner** (done, #2; DESIGN #15): runs a unit's build steps as programs, reads their `@@nsm {...}`
+  progress lines, weights the progress bar by measured times, reruns only steps whose inputs changed, cancels, and
+  never installs a half build: [docs/build-steps.md](../../docs/build-steps.md).
 - **Window:** a local web page in an Edge app window; theme, text and credits from the product file, Nero Snow Mods
   branding.
 - **Packager:** the portable zip (embedded Python, the mod's files, its build-step programs, credits).

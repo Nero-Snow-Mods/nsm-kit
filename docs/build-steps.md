@@ -1,0 +1,96 @@
+# Build steps
+
+A unit (the core or a pack) whose files are made on the player's PC from their own games lists its build steps in
+`nsm-product.json` (DESIGN #2, #15). The installer runs each as its own process, in order, into the build folder, and
+reruns only the stale ones. A step can be in any language: a Python script, a .NET converter, any exe.
+
+## In the product file
+
+```json
+"steps": [
+ {"name": "select screen",
+  "run": ["tools/ChassisForge/ChassisForge.exe", "--game", "{target}", "--out", "{build}"],
+  "reads": ["{target}/re_chunk_000.pak", "tools/ChassisForge/**"],
+  "seconds": 40},
+ {"run": ["{python}", "tools/convert_look.py", "--source", "{source}", "--out", "{build}"],
+  "trace": true}
+]
+```
+
+| Key | What |
+|---|---|
+| `run` | The command line. A program relative to the product file's folder runs from there; the working folder is the product file's. |
+| `name` | How the window and the measured file name it. Default: the program's name and its own switches. |
+| `reads` | Patterns of the files it reads: in the product's folder (hashed), or after `{target}/`, `{source}/` (compared by size and time: games are too big to hash) or `{build}/` (another step's files). |
+| `trace` | A Python step (`{python} <script.py> ...`) run under `nsm_installer.trace`, which reports every file it opens (REmix's step tracer). |
+| `writes` | Patterns in the build folder it may write. Default: its unit's built folders. A file written anywhere else fails the step. |
+| `seconds` | Its expected time on a typical PC, the bar's weight until this PC or the measured file has one. |
+
+Placeholders: `{python}` (the installer's Python), `{product}`, `{build}`, `{target}`, `{source}` (a pack's source
+game only), `{unit}`. A step also gets `NSM_PROGRESS=1`, `NSM_BUILD`, `NSM_UNIT`, `NSM_TARGET`, `NSM_SOURCE` and
+`NSM_CACHE` (a folder beside the build for its own cache, kept between builds) in its environment; its stdin is
+closed. Exit 0 is success; anything else fails the build, and the last lines of its output are shown.
+
+A step is **stale**, and reruns, when it is new or changed in the list, didn't finish, a file it read changed or is
+gone, a file its `reads` patterns match is new, or a file it wrote is missing from the build; so is every later step
+that reads, lists or writes a file a stale step writes. What a step wrote is what changed in the build folder while it
+ran, so nothing has to declare it.
+
+## The `@@nsm` protocol
+
+A step talks to the installer with lines on stdout: `@@nsm `, then one JSON object, alone on its line, flushed. Every
+other line is the step's log. Unknown keys are ignored.
+
+| Line | Means |
+|---|---|
+| `@@nsm {"items": 2300, "what": "textures"}` | 2,300 more items of this kind to do in this step (totals add up). |
+| `@@nsm {"tick": 1, "what": "textures"}` | One more done (or `"tick": n`). |
+| `@@nsm {"read": ["C:/Games/DMC5/re_chunk_000.pak"]}` | Files it read beyond its `reads` (absolute, or relative to its working folder): they are stamped too. |
+| `@@nsm {"listed": ["C:/.../build/natives/x64/ui"]}` | Folders it listed: a step that globs a folder depends on what other steps write there. |
+
+Print `items` and `tick` only when `NSM_PROGRESS` is set, so a hand run's output stays clean. A step that prints no
+items moves the bar by its time against its expected time.
+
+### From C#
+
+```csharp
+static readonly bool Progress = Environment.GetEnvironmentVariable("NSM_PROGRESS") != null;
+
+static void Nsm(string json)
+{
+    if (!Progress) return;
+    Console.Out.Write("@@nsm " + json + "\n");
+    Console.Out.Flush();
+}
+
+// in the converter
+Nsm($"{{\"items\": {files.Count}, \"what\": \"meshes\"}}");
+foreach (var f in files) { Convert(f); Nsm("{\"tick\": 1, \"what\": \"meshes\"}"); }
+Nsm("{\"read\": [" + string.Join(",", read.Select(p => JsonSerializer.Serialize(p))) + "]}");
+```
+
+### From Python
+
+```python
+from nsm_installer import protocol      # or print the lines yourself
+
+protocol.items(len(textures), "textures")
+for t in textures:
+    convert(t)
+    protocol.tick("textures")
+protocol.read([extra_file])
+```
+
+## The build folder
+
+`%LOCALAPPDATA%\<dataFolder>\build`, or `<the game's drive>:\<dataFolder>\build` when the target game is on another
+drive (so an install can hard link built files instead of copying them), unless a build is already in
+`%LOCALAPPDATA%`. Beside it: `stamps\<unit>.json` (what each step read and wrote) and `cache\` (`NSM_CACHE`). An
+install refuses before building when a drive hasn't the room the product's measured file says the unit takes.
+
+`nsm-install build [units] [--full] [--record-times]` builds without installing; `--record-times` after a full build
+on a reference PC writes each step's time and each unit's size into the product's `build.measured` file:
+
+```json
+{"sora": {"seconds": {"select screen": 38.2, "convert_look.py": 12.0}, "bytes": 925246266}}
+```

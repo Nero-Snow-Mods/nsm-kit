@@ -26,7 +26,7 @@ A unit whose files are in the build with no stamp was built by hand and is used 
 A failed step stops the build (exit 1, its output's last lines in the message) and a cancel kills the running step
 and its child processes (exit 7); either way the stamp says that step did not finish, the next build goes on from
 there, and the engine never installs a unit whose last build didn't finish (REmix #192). Steps run one at a time:
-side by side (REmix #193) needs each step's writes known while others run, and is a later issue.
+side by side (REmix #193) needs each step's writes known while others run, and is issue #13.
 
 The build folder (REmix DESIGN #126): %LOCALAPPDATA%/<dataFolder>/build when the target game is on that drive or a
 build is already there, else <the game's drive>:/<dataFolder>/build, so an install can hard link the built files
@@ -113,9 +113,9 @@ class Context:
 
     def classify(self, path):
         """(root, path relative to it) of an absolute path a step read, or None when it is none of ours: outside every
-        root, or the stamps, git's or Python's caches."""
+        root, or the stamps, the steps' cache folder (NSM_CACHE), git's or Python's caches."""
         p = os.path.abspath(os.path.join(self.product.root, path))
-        if under(p, stamp_path(self.build, "x").parent) is not None:
+        if any(under(p, self.build.parent / d) is not None for d in ("stamps", "cache")):
             return None
         for name in ROOTS:
             base = self.roots[name]
@@ -309,7 +309,7 @@ def state(ctx):
     the steps read wasn't found), "why": said to the player, "stale": the steps a build would run (1-based),
     "unfinished": the steps the last build didn't finish}."""
     unit = ctx.unit
-    built = unit.has_files(ctx.build)
+    built = is_built(ctx.build, unit)
     if not unit.steps:
         return {"steps": 0, "built": built, "current": True, "why": "no build steps", "stale": [], "unfinished": []}
     out = {"steps": len(unit.steps), "built": built, "stale": [], "unfinished": unfinished(ctx.build, unit.id)}
@@ -344,6 +344,11 @@ def expected(ctx, stamp=None):
         else:
             out.append(float(DEFAULT_SECONDS))
     return out
+
+
+def is_built(build, unit):
+    """Whether any file of the unit is in the build (its built folders: a core's shipped files don't count)."""
+    return any(names for root in unit.built_roots() for _, _, names in os.walk(Path(build) / root))
 
 
 def unit_bytes(build, unit):
@@ -394,27 +399,16 @@ def detach(path):
     os.replace(tmp, path)
 
 
-def watched(ctx, step):
-    """The build folders a step may write in: its `writes` patterns' literal folders, else its unit's built ones."""
-    roots = [F.literal_prefix(w) for w in step["writes"]] if step.get("writes") else ctx.unit.built_roots()
-    roots = sorted(set(roots))
-    return [""] if "" in roots else [r for r in roots if not any(r.startswith(o + "/") for o in roots if o != r)]
-
-
 def may_write(ctx, step, rel):
     if step.get("writes"):
         return any(F.matches(p, rel) for p in step["writes"])
     return any(rel.startswith(r.rstrip("/") + "/") for r in ctx.unit.built_roots())
 
 
-def snapshot(build, roots):
-    """{path in the build: [size, mtime_ns]} of every file under these folders."""
-    out = {}
-    for r in roots:
-        for rel, p in F.walk(Path(build) / r, build).items():
-            if st := F.file_stat(p):
-                out[rel] = [st.st_size, st.st_mtime_ns]
-    return out
+def snapshot(build):
+    """{path in the build: [size, mtime_ns]} of every file in it: what a step wrote is what changed (the whole build,
+    so a write where the step may not write is seen too)."""
+    return {rel: [st.st_size, st.st_mtime_ns] for rel, p in F.walk(build, build).items() if (st := F.file_stat(p))}
 
 
 def kill_tree(proc):
@@ -470,7 +464,7 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
         raise InstallError(MISSING, f"building {unit.title} needs {', '.join(missing)} game, which wasn't found. Nothing "
                                     "was built.", unit=unit.id)
     sp = stamp_path(b, unit.id)
-    old = read_stamp(b, unit.id) if unit.has_files(b) else None
+    old = read_stamp(b, unit.id) if is_built(b, unit) else None
     p = {"full": "a full build was asked for", "stale": {}} if full else plan(ctx, old)
     writable(b)
     if p["full"]:
@@ -504,16 +498,15 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
              "roots": {k: str(v) for k, v in ctx.roots.items() if v is not None}, "steps": recs}
     F.write_json(sp, stamp)
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "NSM_PROGRESS": "1", "NSM_BUILD": str(b),
-           "NSM_UNIT": unit.id, **{f"NSM_{k.upper()}": str(v) for k, v in ctx.roots.items()
-                                   if v is not None and k in ("target", "source")}}
+           "NSM_UNIT": unit.id, "NSM_CACHE": str(b.parent / "cache"),     # a step's own cache, kept between builds
+           **{f"NSM_{k.upper()}": str(v) for k, v in ctx.roots.items() if v is not None and k in ("target", "source")}}
     running, last = {}, {}      # the running process; each rerun step's last record (its hashes are reused)
 
     def run(i):
         """Run step i; returns None, or the InstallError of its failure."""
         step = steps[i]
         name = step_name(step)
-        roots = watched(ctx, step)
-        before = snapshot(b, roots)
+        before = snapshot(b)
         args = command(ctx, step)
         log(f"{unit.id}: step {i + 1}/{len(steps)}: {name}")
         if meter:
@@ -545,7 +538,7 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
             running.pop("proc", None)
             code = proc.returncode
         seconds = time.monotonic() - t0
-        after = snapshot(b, roots)
+        after = snapshot(b)
         wrote = {rel for rel, k in after.items() if before.get(rel) != k}
         outside = sorted(rel for rel in wrote if not may_write(ctx, step, rel))
         stopped = cancel is not None and cancel.is_set()

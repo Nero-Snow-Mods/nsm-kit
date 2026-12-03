@@ -18,3 +18,4 @@ One note per decision, with the options rejected and why. Cite as DESIGN #n.
 | [12](012-product-file-schema-and-validator.md) | `nsm-product.json` has a JSON Schema and a standard-library validator (`nsm-product validate`). |
 | [13](013-safety-copies-newer-wins-shared-files.md) | Not-ours files refused (`--force` keeps a safety copy), changed files refuse an uninstall, no older over newer, shared and never-loose files as data, records in `reframework/data/nsm/<product>/`. |
 | [14](014-finding-games.md) | A game is found by a folder given, the remembered pick, Steam, Epic, then the product's folders. |
+| [15](015-build-step-runner.md) | The build-step runner is REmix's pack_build as data: a step's reads declared and reported (`@@nsm read`, REmix's tracer), its writes what changed in the build, only stale steps rerun, one at a time, into a build folder on the game's drive. |

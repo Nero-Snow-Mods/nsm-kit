@@ -61,5 +61,5 @@
    "license": "BSD; libopus BSD-3-Clause", "url": "https://opus-codec.org"},
   {"name": "bc7enc", "what": "BC7 texture encoder in REmix's native helpers", "license": "MIT"}
  ],
- "notes": "An example made from REmix main 8dc7f3cf (src/installer/units.json, src/profiles/, sheets/remix/id_bands.json); REmix's own copy replaces it when it adopts nsm-installer (Nero-Snow-Mods/resident-evil-remix#2078). Paths are relative to REmix's repo root. The window's text, logo and build steps come with issues #2 and #3."
+ "notes": "An example made from REmix main 8dc7f3cf (src/installer/units.json, src/profiles/, sheets/remix/id_bands.json); REmix's own copy replaces it when it adopts nsm-installer (Nero-Snow-Mods/resident-evil-remix#2078). Paths are relative to REmix's repo root. The window's text and logo come with issue #3; the build steps (docs/build-steps.md) with REmix's own copy, from its profiles' recipes."
 }
