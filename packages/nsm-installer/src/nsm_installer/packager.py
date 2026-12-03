@@ -329,6 +329,10 @@ def runtime(dest, exe, cache):
 
 
 def pip(*args):
+    import importlib.util
+    if importlib.util.find_spec("pip") is None:
+        stop(f"pip isn't in this Python ({sys.executable}): nsm-package installs lib/ with it (`python -m ensurepip`, "
+             "or `uv pip install pip` in a uv venv)")
     subprocess.run([sys.executable, "-m", "pip", "--disable-pip-version-check", "--quiet", *args], check=True)
 
 

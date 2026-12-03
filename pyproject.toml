@@ -15,7 +15,7 @@ members = ["packages/*"]
 nsm-installer = { workspace = true }
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pip"]      # pip: nsm-package installs lib/ with it (uv's venvs have none)
 
 [tool.pytest.ini_options]
 testpaths = ["packages", "tools"]
