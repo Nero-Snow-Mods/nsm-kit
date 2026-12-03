@@ -1,0 +1,21 @@
+# The workspace root: development only, never installed by a mod (DESIGN #6).
+[project]
+name = "nsm-kit"
+version = "0.0.0"
+requires-python = ">=3.12"
+dependencies = ["nsm-installer"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+nsm-installer = { workspace = true }
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["packages"]

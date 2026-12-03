@@ -1,0 +1,16 @@
+# Decisions
+
+One note per decision, with the options rejected and why. Cite as DESIGN #n.
+
+| # | Decision |
+|---|---|
+| [1](001-one-branded-installer-per-mod.md) | Each mod ships its own branded installer, built from one shared library. |
+| [2](002-build-steps-are-programs.md) | A mod's build steps are programs that print `@@nsm` progress lines; the installer never imports a mod's code. |
+| [3](003-mit-and-public.md) | nsm-kit is MIT-licensed and public. |
+| [4](004-portable-zip-offline-window.md) | Every mod ships as a portable zip with embedded Python and an offline web-page window. |
+| [5](005-repo-and-package-names.md) | The repo is `nsm-kit`; packages are `nsm-<thing>`. |
+| [6](006-pin-by-release-tag.md) | Mods pin each package by release tag in `requirements.txt`; the repo is a uv workspace for development. |
+| [7](007-keeping-mods-current.md) | Fixes reach every mod by a session-start check, a release gate and a bump issue. |
+| [8](008-data-only-product-file.md) | A mod customises its installer only through a data-only `nsm-product.json`. |
+| [9](009-remix-switches-before-v1.md) | REmix switches to nsm-installer before its v1 release; the installer starts as a move of REmix's code. |
+| [10](010-slim-remix-workflow.md) | nsm-kit uses a slim copy of REmix's workflow, on the same board. |
