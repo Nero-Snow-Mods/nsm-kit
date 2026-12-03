@@ -511,7 +511,8 @@ def self_check(api, url, timeout=90):
     t0, browser = time.time(), edge()
     shown = {"text": "(no Edge on this PC)"}
     if browser:
-        with tempfile.TemporaryDirectory() as profile:
+        # Edge's helper processes can hold the profile a while after it is killed (CI, 2026-12-03): leave the rest
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
             proc = subprocess.Popen([browser, "--headless=new", "--disable-gpu", "--no-first-run",
                                      f"--user-data-dir={profile}", url + "&check=1"], stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)

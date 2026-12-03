@@ -277,9 +277,14 @@ def signer(path):
     """(Windows' verdict on a file's signature, its signer's name), read with PowerShell's Get-AuthenticodeSignature."""
     cmd = ("$s = Get-AuthenticodeSignature -LiteralPath $env:NSM_SIGNED; "
            "\"$($s.Status)|$($s.SignerCertificate.GetNameInfo('SimpleName', $false))\"")
+    # Windows PowerShell started from PowerShell 7 (CI's shell) inherits its PSModulePath and can't load the module
+    # Get-AuthenticodeSignature is in: start it with Windows PowerShell's own
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
     r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True, text=True,
-                       env={**os.environ, "NSM_SIGNED": str(path)})
+                       env={**env, "NSM_SIGNED": str(path)})
     status, _, name = r.stdout.strip().partition("|")
+    if not status:
+        return f"unread: {r.stderr.strip()[-300:] or r.returncode}", name
     return status, name
 
 
