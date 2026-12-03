@@ -162,8 +162,8 @@ def _take_out(game, unit, record, written):
         dest.unlink(missing_ok=True)
     for rel in record.get("restore", []):
         _restore(game, unit, rel)
+    game.record_path(unit).unlink(missing_ok=True)       # before its folders, so the records' folder can go too
     F.remove_empty_dirs(game.root, record["dirs"])
-    game.record_path(unit).unlink(missing_ok=True)
 
 
 def _install_unit(game, unit, plan, origin, log, link, progress, cancel, old, dev):
