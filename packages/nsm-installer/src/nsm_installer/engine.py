@@ -17,6 +17,7 @@ Rules (REmix DESIGN #56, #57; nsm-kit DESIGN #13):
 
 Everything returns data and raises InstallError with an exit code (errors.py); the command line (cli.py) and the window
 only show it."""
+import contextlib
 import hashlib
 import os
 import shutil
@@ -309,9 +310,11 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
     if meter:
         meter.plan([steps.meter_part(ctxs[u], st) for u, st in builds.items()] +
                    [{"kind": "install", "unit": u.id, "title": u.title, "files": None} for u in todo])
+    uses = not dry_run and (builds or any(u.built_roots() for u in todo))
     try:
-        report = _build_and_install(product, game, build, todo, builds, ctxs, present, found, force, dry_run, link,
-                                    dev, log, meter, cancel)
+        with steps.build_lock(product, build, make=bool(builds)) if uses else contextlib.nullcontext():
+            report = _build_and_install(product, game, build, todo, builds, ctxs, present, found, force, dry_run,
+                                        link, dev, log, meter, cancel)
     except InstallError as e:
         if meter:
             meter.finish(ok=False, cancelled=e.code == CANCELLED)
@@ -515,17 +518,18 @@ def build(product, units=None, *, game_dir=None, build=None, sources=None, full=
     if meter:
         meter.plan([steps.meter_part(ctxs[uid], None if full else states[uid]) for uid in run])
     try:
-        for uid, ctx in ctxs.items():
-            if uid not in run:
-                report["units"].append({"unit": uid, "why": states[uid]["why"], "ran": [], "seconds": 0})
-                continue
-            if meter:
-                meter.part("build", uid, "start")
-            stamp = steps.build(ctx, log, full=full, meter=meter, cancel=cancel)
-            if meter:
-                meter.part("build", uid, "done")
-            report["units"].append({"unit": uid, "why": "a full build" if full else states[uid]["why"],
-                                    "ran": stamp["ran"], "seconds": stamp["seconds"]})
+        with steps.build_lock(product, build, make=True) if run else contextlib.nullcontext():
+            for uid, ctx in ctxs.items():
+                if uid not in run:
+                    report["units"].append({"unit": uid, "why": states[uid]["why"], "ran": [], "seconds": 0})
+                    continue
+                if meter:
+                    meter.part("build", uid, "start")
+                stamp = steps.build(ctx, log, full=full, meter=meter, cancel=cancel)
+                if meter:
+                    meter.part("build", uid, "done")
+                report["units"].append({"unit": uid, "why": "a full build" if full else states[uid]["why"],
+                                        "ran": stamp["ran"], "seconds": stamp["seconds"]})
     except InstallError as e:
         if meter:
             meter.finish(ok=False, cancelled=e.code == CANCELLED)
@@ -644,6 +648,199 @@ def _purge(game, folders):
     return gone
 
 
+# ------------------------------------------------------------------ build data (issue #15)
+
+def _size(path):
+    """Bytes of the files under path (or of path, a file); 0 when it isn't there."""
+    path = Path(path)
+    if path.is_file():
+        return path.stat().st_size
+    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file()) if path.is_dir() else 0
+
+
+def _rmtree(path):
+    """Delete a folder (or file) of ours whole, read-only files too; its bytes."""
+    path = Path(path)
+    size = _size(path)
+    if path.is_dir():
+        def clear(fn, p, exc):          # a read-only file (a tool's output) is ours to delete too
+            os.chmod(p, 0o666)
+            fn(p)
+        shutil.rmtree(path, onexc=clear)
+    elif path.exists():
+        path.unlink()
+    return size
+
+
+def _data_of(product, build, game_root):
+    """(the build folder, its data folder, whether that is ours to remove when emptied): --build given, its parent is
+    any folder (a dev checkout's), never removed; else the data folder steps.data_folder picks."""
+    if build:
+        return Path(build), Path(build).parent, False
+    folder = steps.data_folder(product, game_root)
+    return folder / "build", folder, True
+
+
+def _built_installed(product, game, uids):
+    """The units of uids installed in the game whose files come from the build (with --link they are the build's
+    files: deleting or moving the build would free nothing, REmix #472)."""
+    if game is None:
+        return []
+    present = game.installed()
+    return [u for u in uids if u in present and product.unit(u) and product.unit(u).built_roots()]
+
+
+def _prune(folder, ours):
+    """Remove folder when it is empty and ours (a data folder this tool named); True when it did."""
+    if ours and folder.is_dir() and not any(folder.iterdir()):
+        folder.rmdir()
+        return True
+    return False
+
+
+def delete_build(product, unit, *, game_dir=None, build=None):
+    """Delete a unit's build (its built folders and stamp: the next install builds it from the start), or with "all"
+    every build, its stamps and the steps' cache (NSM_CACHE), and the data folder when that leaves it empty (REmix's
+    "Delete build data", #428, #472). Refused while a unit it deletes is installed from the build (uninstall it
+    first) or while a build or install uses it (exit 6). Needs no game: one not found has nothing installed."""
+    target = games.find(product, product.target, game_dir)
+    game = Game(target["path"], product) if target["found"] else None
+    build, folder, ours = _data_of(product, build, target["path"] if target["found"] else None)
+    builds = [u.id for u in product.units() if u.steps or u.built_roots()]
+    if unit == "all":
+        uids = builds
+    elif product.unit(unit) is None or unit not in builds:
+        raise InstallError(USAGE, f"{unit!r} is not a unit of {product.name} that is built (those: "
+                                  f"{', '.join(builds) or 'none'}), or all")
+    else:
+        uids = [unit]
+    if installed := _built_installed(product, game, uids):
+        titles = ", ".join(product.unit(u).title for u in installed)
+        raise InstallError(CONFLICT, f"{titles} is installed from this build data (its files in the game come from "
+                                     "it); uninstall it first. Nothing was deleted.", installed=installed)
+    gone, removed = 0, []
+    with steps.build_lock(product, build):
+        if unit == "all":
+            for part in steps.DATA:
+                p = build if part == "build" else folder / part
+                if p.exists():
+                    gone += _rmtree(p)
+                    removed.append(str(p))
+        else:
+            roots = product.unit(unit).built_roots()
+            for root in roots:
+                if (build / root).exists():
+                    gone += _rmtree(build / root)
+                    removed.append(str(build / root))
+            F.prune_empty_parents(build, [f"{r.rstrip('/')}/x" for r in roots], {r.split("/")[0] for r in roots})
+            stamp = steps.stamp_path(build, unit)
+            if stamp.exists():
+                gone += _rmtree(stamp)
+                removed.append(str(stamp))
+    if unit == "all" and _prune(folder, ours):
+        removed.append(str(folder))
+    return {"unit": unit, "bytes": gone, "path": str(build), "removed": removed}
+
+
+def move_data(product, dest, *, game_dir=None):
+    """The window's build data "Change..." (REmix #472): the data folder becomes <dest>/<dataFolder> (dest itself when
+    it has that name), remembered in settings.json; build data already there (build, stamps, cache) moves along, a
+    rename on one drive, a copy and delete across drives. Refused (nothing moved) while a build or install uses it
+    (6), when the new place already has build data (5), when moving to another drive with a unit installed from the
+    build (5: its files in the game are the build's, so the move would leave two copies; uninstall it, move, install
+    again), or when that drive hasn't room (8)."""
+    target = games.find(product, product.target, game_dir)
+    game = Game(target["path"], product) if target["found"] else None
+    old = steps.data_folder(product, target["path"] if target["found"] else None)
+    new = Path(os.path.abspath(dest))
+    if new.name.lower() != product.data_folder.lower():
+        new = new / product.data_folder
+    out = {"from": str(old), "to": str(new), "bytes": 0, "moved": False}
+    if os.path.normcase(old) == os.path.normcase(new):
+        return out
+    parts = [d for d in steps.DATA if (old / d).exists()]
+    if busy := [d for d in steps.DATA if (new / d).exists() and (not (new / d).is_dir() or any((new / d).iterdir()))]:
+        raise InstallError(CONFLICT, f"{new} already has build data in it ({', '.join(busy)}); pick another folder. "
+                                     "Nothing was moved.", folder=str(new))
+    size = sum(_size(old / d) for d in parts)
+    across = drive(old) != drive(new)
+    if parts and across and (installed := _built_installed(product, game, [u.id for u in product.units()])):
+        titles = ", ".join(product.unit(u).title for u in installed)
+        raise InstallError(CONFLICT, f"{titles} is installed from the build data (its files in the game are the "
+                                     f"build's); moving it to {drive(new) or new} would leave two copies. Uninstall it "
+                                     "first, move, then install again. Nothing was moved.", installed=installed)
+    if parts and across and (free := free_bytes(new)) < size + SPARE:
+        gb = lambda b: f"{b / (1 << 30):.1f} GB"     # noqa: E731
+        raise InstallError(NO_SPACE, f"not enough free space on {drive(new) or new}: the build data is {gb(size)} and "
+                                     f"{gb(free)} is free (with {gb(SPARE)} to spare). Nothing was moved.",
+                           needBytes=size + SPARE, freeBytes=free)
+    with steps.build_lock(product, old / "build"):
+        steps.writable(new)         # after every refusal: a refused move makes no folder
+        moved = []
+        try:
+            for d in parts:
+                if (new / d).is_dir():
+                    (new / d).rmdir()           # an empty one, checked above
+                shutil.move(str(old / d), str(new / d))
+                moved.append(d)
+        except OSError as e:        # a copy across drives that failed: what was copied goes, the rest stays where it was
+            for d in parts:
+                if d not in moved and (new / d).exists() and (old / d).exists():
+                    _rmtree(new / d)
+            raise InstallError(FAILED, f"moving the build data to {new} failed ({e.strerror or e}); "
+                                       f"{', '.join(moved) or 'nothing'} moved, the rest is still in {old}. The data "
+                                       "folder wasn't changed.", moved=moved) from None
+    games.save_settings(product, {**games.settings(product), "dataFolder": str(new)})
+    _prune(old, True)           # ours: the data folder this tool picked (%LOCALAPPDATA%'s holds the settings)
+    return {**out, "bytes": size, "moved": bool(parts)}
+
+
+def remove_everything(product, *, game_dir=None, build=None, force=False, keep_changed=False, dry_run=False,
+                      dev=False, log=lambda s: None):
+    """The window's Remove everything (issue #15, REmix #472): the whole mod uninstalled with its player data
+    (uninstall all --purge), then every build, its stamps and cache, the remembered settings (settings.json: the
+    games' folders, the data folder's pick) and a failed start's error file, and the data folders once empty, so the
+    tool leaves nothing. Every check (the uninstall's, the game not running, no build running) runs before the first
+    write. Nothing installed is fine: then only the data goes."""
+    game = find_target(product, game_dir)
+    present = game.installed()
+    report = {"game": str(game.root), "dryRun": dry_run, "units": [], "removed": [], "bytes": 0}
+    if present:     # its checks, nothing written: changed files (5), not installed
+        report.update({k: v for k, v in uninstall(product, ["all"], game_dir=game_dir, force=force,
+                                                  keep_changed=keep_changed, purge=True, dry_run=True).items()
+                       if k == "units"})
+    local = games.app_data(product)
+    build, folder, ours = _data_of(product, build, game.root)
+    folders = list(dict.fromkeys([folder, local]))
+    report["folders"] = [str(f) for f in folders]
+    if dry_run:
+        return report
+    _not_running(product)
+    with contextlib.ExitStack() as locks:
+        for f in folders:           # no build, install or move of this mod's data while it goes
+            locks.enter_context(steps.build_lock(product, f / "build"))
+        if present:
+            done = uninstall(product, ["all"], game_dir=game_dir, force=force, keep_changed=keep_changed, purge=True,
+                             dev=dev, log=log)
+            report["units"], report["purged"] = done["units"], done.get("purged", [])
+        for f in folders:
+            for part in steps.DATA:
+                p = build if part == "build" and f == folder else f / part
+                if p.exists():
+                    log(f"deleting {p}")
+                    report["bytes"] += _rmtree(p)
+                    report["removed"].append(str(p))
+    for p in [local / games.SETTINGS, *sorted(local.glob("*-error.txt"))]:
+        if p.exists():
+            p.unlink()
+            report["removed"].append(str(p))
+    for f in folders:
+        if _prune(f, ours or f == local):
+            report["removed"].append(str(f))
+    report["left"] = [str(p) for f in folders if f.is_dir() and (ours or f == local) for p in sorted(f.iterdir())]
+    return report
+
+
 # ------------------------------------------------------------------ status and locate
 
 def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev=False):
@@ -652,6 +849,7 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
     a unit with build steps whether its build is current (steps.state: "build")."""
     tg = product.target_game
     result = games.find(product, product.target, game_dir)
+    movable = not build         # move-data moves the data folder; a build given by --build stays where it is
     build = Path(build) if build else default_build(product, result["path"] if result["found"] else None)
     art = games.steam_art(tg)
     out = {"product": {"id": product.id, "name": product.name, "version": product.version},
@@ -661,7 +859,8 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
                     "running": games.game_running(tg["exe"]) if result["found"] else False},
            "build": {"path": str(build), "exists": build.is_dir(), "drive": drive(build),
                      "freeBytes": free_bytes(build),
-                     "sameDrive": bool(result["found"]) and drive(build) == drive(result["path"])},
+                     "sameDrive": bool(result["found"]) and drive(build) == drive(result["path"]),
+                     "movable": movable, "chosen": bool(games.settings(product).get("dataFolder"))},
            "core": {"id": product.core.id, "alone": product.core.d.get("alone", True)},
            "units": [], "problems": []}
     game = Game(result["path"], product) if result["found"] else None

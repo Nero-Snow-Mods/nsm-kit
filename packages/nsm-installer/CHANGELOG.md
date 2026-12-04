@@ -3,6 +3,18 @@
 Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
 or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
 
+## 0.2.0
+Players affected: yes. Remove everything now deletes the build data too (about 4.5 GB for REmix's Requiem pack), as
+REmix's own window did; before it left it in `%LOCALAPPDATA%\<dataFolder>`.
+- `nsm-install remove-everything`: the whole mod uninstalled with its player data, then every build, the stamps, the
+  cache and the remembered settings, every check first; the window's Remove everything runs it and its confirmation
+  says the build data goes (DESIGN #19, issue #15).
+- `nsm-install delete-build <unit|all>` and the window's Delete build data on a pack built and not installed.
+- `nsm-install move-data <folder>` and the window's Change... for where the build data lives, remembered
+  (REmix #472); status says `build.movable` and `build.chosen`.
+- A build, or an install reading the build, holds `.nsm-build.lock` in the data folder: a move or delete meanwhile
+  is refused (exit 6).
+
 ## 0.1.0
 Players affected: no (first release; no mod ships it yet).
 - The install engine moved from REmix: install, repair, uninstall and status per unit (DESIGN #11, #13).

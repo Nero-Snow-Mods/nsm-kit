@@ -161,12 +161,15 @@ def reframework_build_of(data):
 
 
 class Lock:
-    """One install, uninstall or REFramework install at a time per game folder, across every nsm product. A lock
-    whose process is gone, or older than LOCK_STALE, is taken over."""
+    """One install, uninstall or REFramework install at a time per game folder, across every nsm product (or, with
+    another name, one use of a build data folder at a time: steps.BuildLock). A lock whose process is gone, or older
+    than LOCK_STALE, is taken over."""
 
-    def __init__(self, game_root, product):
-        self.path = Path(game_root) / LOCK
+    def __init__(self, game_root, product, name=LOCK, busy="another install is running in this game folder",
+                 stale=LOCK_STALE):
+        self.path = Path(game_root) / name
         self.product = product
+        self.busy, self.stale = busy, stale      # stale None: only a lock whose process is gone is taken over
 
     def __enter__(self):
         for _ in range(2):
@@ -178,8 +181,8 @@ class Lock:
                     age = time.time() - self.path.stat().st_mtime
                 except OSError:
                     continue
-                if games.pid_alive(cur.get("pid")) and age < LOCK_STALE:
-                    raise InstallError(BUSY, f"another install is running in this game folder ({cur.get('product') or '?'}"
+                if games.pid_alive(cur.get("pid")) and (self.stale is None or age < self.stale):
+                    raise InstallError(BUSY, f"{self.busy} ({cur.get('product') or '?'}"
                                              f", since {cur.get('at') or '?'}); try again when it is done. Nothing "
                                              "was written.", lock=str(self.path)) from None
                 self.path.unlink(missing_ok=True)
@@ -188,7 +191,7 @@ class Lock:
                 f.write(json.dumps({"pid": os.getpid(), "product": self.product.id, "at": F.now(),
                                     "argv": sys.argv[1:3]}))
             return self
-        raise InstallError(BUSY, f"the install lock {self.path} could not be taken. Nothing was written.")
+        raise InstallError(BUSY, f"the lock {self.path} could not be taken. Nothing was written.")
 
     def __exit__(self, *exc):
         self.path.unlink(missing_ok=True)

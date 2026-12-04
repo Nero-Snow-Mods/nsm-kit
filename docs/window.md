@@ -21,7 +21,10 @@ nsm-window --check out.json                               # draw it in headless 
 - **The core**, with a checkbox when `core.alone` is true; **packs**, each with its source game (Locate... when that
   isn't found, and then it can't be picked), what it holds (`contents`, labelled `text["contents.<kind>"]`), installed
   / update ready / built.
-- **Space**: the build folder and its drive's free space, Remove everything (`uninstall all --purge`).
+- **Space**: the build folder and its drive's free space, Change... (`move-data`: a folder the player picks, the
+  build data moved into `<it>\<dataFolder>`), and Remove everything (`remove-everything`: the whole mod uninstalled with
+  its player data, then every build and the remembered settings: nothing is left, DESIGN #19). A pack built and not
+  installed has Delete build data (`delete-build <pack>`).
 - **Progress** of a run (`--events`), Cancel, and the log (Copy log).
 
 ## How it runs

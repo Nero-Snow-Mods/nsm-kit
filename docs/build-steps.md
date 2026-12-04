@@ -86,8 +86,13 @@ protocol.read([extra_file])
 
 `%LOCALAPPDATA%\<dataFolder>\build`, or `<the game's drive>:\<dataFolder>\build` when the target game is on another
 drive (so an install can hard link built files instead of copying them), unless a build is already in
-`%LOCALAPPDATA%`. Beside it: `stamps\<unit>.json` (what each step read and wrote) and `cache\` (`NSM_CACHE`). An
-install refuses before building when a drive hasn't the room the product's measured file says the unit takes.
+`%LOCALAPPDATA%`; or where the player moved it (`nsm-install move-data <folder>`, the window's Change...: remembered in
+`%LOCALAPPDATA%\<dataFolder>\settings.json`). Beside it: `stamps\<unit>.json` (what each step read and wrote) and
+`cache\` (`NSM_CACHE`). An install refuses before building when a drive hasn't the room the product's measured file
+says the unit takes. While a build runs, or an install reads the build, `.nsm-build.lock` beside them keeps
+`move-data` and `delete-build` away (exit 6). `delete-build <unit>` deletes a unit's build and stamp (refused while it
+is installed from it); `delete-build all` every build, the stamps and the cache; `remove-everything` also the settings,
+so nothing is left (DESIGN #19).
 
 `nsm-install build [units] [--full] [--record-times]` builds without installing; `--record-times` after a full build
 on a reference PC writes each step's time and each unit's size into the product's `build.measured` file:

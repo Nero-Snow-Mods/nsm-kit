@@ -32,6 +32,7 @@ The build folder (REmix DESIGN #126): %LOCALAPPDATA%/<dataFolder>/build when the
 build is already there, else <the game's drive>:/<dataFolder>/build, so an install can hard link the built files
 (DESIGN #11) instead of copying them across drives. The free space a build needs is checked with the install's
 (engine._space), from the product's measured sizes."""
+import contextlib
 import json
 import os
 import re
@@ -45,6 +46,7 @@ from pathlib import Path
 from nsm_installer import __version__, games, protocol
 from nsm_installer import files as F
 from nsm_installer.errors import CANCELLED, FAILED, MISSING, USAGE, InstallError
+from nsm_installer.game import Lock
 from nsm_installer.product import step_name
 
 STAMP = 1               # the stamp format: an older or newer one means a full build
@@ -55,9 +57,16 @@ ROOTS = ("build", "target", "source", "product")    # build first: a dev checkou
 
 # ------------------------------------------------------------------ where
 
+DATA = ("build", "stamps", "cache")     # what a data folder holds of a build: the build, its stamps, the steps' cache
+BUILD_LOCK = ".nsm-build.lock"          # beside them while a build, an install from it, a move or a delete runs
+
+
 def data_folder(product, game_root=None):
-    """Where the build goes (REmix DESIGN #126): %LOCALAPPDATA%/<dataFolder> when the target game is on that drive, or
-    it isn't known, or a build is already there (never orphaned); else <the game's drive>:/<dataFolder>."""
+    """Where the build goes (REmix DESIGN #126): the player's pick (move-data, kept in settings.json as dataFolder,
+    REmix #472), else %LOCALAPPDATA%/<dataFolder> when the target game is on that drive, or it isn't known, or a build is
+    already there (never orphaned); else <the game's drive>:/<dataFolder>."""
+    if chosen := games.settings(product).get("dataFolder"):
+        return Path(chosen)
     local = games.app_data(product)
     if game_root is None or not F.drive(game_root) or F.drive(game_root) == F.drive(local) or (local / "build").is_dir():
         return local
@@ -66,6 +75,21 @@ def data_folder(product, game_root=None):
 
 def default_build(product, game_root=None):
     return data_folder(product, game_root) / "build"
+
+
+def build_lock(product, build, make=False):
+    """The lock on a build's data folder (<build>/../.nsm-build.lock): held while a build runs or an install reads the
+    build, and while move-data or delete-build changes it, so neither happens under the other (issue #15). make: the
+    folder is made when missing (a build makes it anyway); else a folder that isn't there needs no lock (nothing of a
+    build is in it) and none is taken, so a refusal writes nothing. Only a lock whose process is gone is taken over: a
+    build can take hours."""
+    folder = Path(build).parent
+    if not folder.is_dir():
+        if not make:
+            return contextlib.nullcontext()
+        folder.mkdir(parents=True, exist_ok=True)
+    return Lock(folder, product, BUILD_LOCK, busy=f"a build or install is using the build data in {folder}",
+                stale=None)
 
 
 def stamp_path(build, uid):

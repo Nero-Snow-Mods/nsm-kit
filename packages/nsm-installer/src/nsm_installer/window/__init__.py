@@ -14,7 +14,7 @@ tab can't reach it. The window never goes online (DESIGN #4): links open in the 
 
 It does no install work itself: every action is the command line (`nsm-install`, or the packaged exe given commands),
 run hidden, and the window shows what it says: `status --json` for the rows, `install --events --cancel-on-stdin` for
-the progress, `uninstall` / `reframework` / `locate` with --json. So the window, the tests and a player typing commands
+the progress, `uninstall` / `reframework` / `locate` / `delete-build` / `move-data` / `remove-everything` with --json. So the window, the tests and a player typing commands
 run the same engine. The page asks /api/_poll for what happens (log lines, progress, a run's result); when it stops
 asking for CLOSE_AFTER seconds (the window was closed), a running install is cancelled (its stdin closed: it takes back
 what it wrote) and the program ends. Started again while it runs, it brings the running one's window to the front.
@@ -105,7 +105,7 @@ def fill(text, **values):
 class Api:
     """What the page calls (POST /api/<name>, only the names in CALLS); what happens comes back through _events."""
     CALLS = {"env", "status", "locate", "art", "busy", "install", "uninstall", "reframework_check", "reframework_pick",
-             "reframework", "remove_everything", "cancel", "get_log", "open", "report"}
+             "reframework", "remove_everything", "delete_build", "move_data", "cancel", "get_log", "open", "report"}
 
     def __init__(self, product_path, dev=False):
         self.product_path = str(Path(product_path).resolve())
@@ -253,8 +253,27 @@ class Api:
         return self._no_game() or self._start(["reframework", *([path] if path else []), "--json"])
 
     def remove_everything(self):
-        """Uninstall the whole mod with its player data (not installed, 4, counts as done)."""
-        return self._no_game() or self._start(["uninstall", "all", "--purge", "--json"])
+        """Uninstall the whole mod with its player data, then delete every build and the remembered settings: the tool
+        leaves nothing (`remove-everything`, issue #15)."""
+        return self._no_game() or self._start(["remove-everything", "--json"])
+
+    def delete_build(self, unit):
+        """Delete Build data: a unit's build and stamp (`delete-build`); only a unit of the product, never an option."""
+        if self.product is None or self.product.unit(str(unit)) is None:
+            return {"ok": False, "code": 2, "error": f"{unit!r} is not a unit of {self.name}"}
+        return self._no_game() or self._start(["delete-build", str(unit), "--json"])
+
+    def move_data(self):
+        """The build data's Change...: a folder the player picks, the data moved into <it>/<dataFolder> (`move-data`,
+        REmix #472). None when nothing was picked, False when something else runs; the result comes as onDone."""
+        if refused := self._no_game():
+            return refused
+        if self._proc is not None:
+            return False
+        folder = dialogs.pick_folder(self.t("space.pickFolder", folder=self.product.data_folder))
+        if not folder:
+            return None
+        return self._start(["move-data", folder, "--json"])
 
     def cancel(self):
         with self._lock:
