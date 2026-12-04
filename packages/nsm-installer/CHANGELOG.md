@@ -3,6 +3,12 @@
 Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
 or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
 
+## 0.3.0
+Players affected: no until a mod uses them (the DMC5 mod, #7); a product without them installs as before.
+- A shipped `files` item's `ifAbsent`: a third-party piece other mods also ship (reframework-d2d) is installed only
+  where nothing is at its path; a copy already there is left alone and isn't a conflict, and one of ours another mod
+  has changed since is handed over (kept on uninstall, off the record); status lists both as `leftAlone` (#28).
+
 ## 0.2.0
 Players affected: yes. Remove everything now deletes the build data too (about 4.5 GB for REmix's Requiem pack), as
 REmix's own window did; before it left it in `%LOCALAPPDATA%\<dataFolder>`.

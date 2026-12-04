@@ -19,7 +19,7 @@ any part of a name, `?` one character, case-insensitive.
 | `core` | `id`, `title`, `files`, `alone` (offered on its own: the window reads it). Every pack needs the core; uninstalling it takes every pack. |
 | `packs` | Each `id`, `title`, `sourceGame` (must be found to install it), `order` (load order), `released` (false = dev-only, left out of players' installers), `contents` (for the window), `files`. |
 | `packFiles` | The `files` of a pack that lists none; `{unit}` is the pack's id. |
-| `files` items | Shipped: `{"from": "<folder beside the product file>", "to": "<folder in the game>", "include": [patterns]}`. Built: `{"built": "<root in the build folder>"}`, installed at the same path in the game. |
+| `files` items | Shipped: `{"from": "<folder beside the product file>", "to": "<folder in the game>", "include": [patterns]}`; `"ifAbsent": true` for a third-party piece other mods also ship (reframework-d2d): installed only where nothing is at its path, a copy already there is left alone and isn't ours, and once another mod changes ours it is theirs (no conflict, kept on uninstall; status lists it as `leftAlone`). Built: `{"built": "<root in the build folder>"}`, installed at the same path in the game. |
 | `build.ignore` | Build files no unit installs on purpose; any other file outside every unit refuses an install. |
 | `build.measured` | A JSON file beside the product file with a reference build's step times and unit sizes (`nsm-install build --full --record-times` writes it): the bar's weights and the free-space check. |
 | `ownFolders` | Folders only this mod writes in; emptied ones are removed on uninstall, up to these. |
