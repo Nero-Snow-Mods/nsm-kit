@@ -22,6 +22,7 @@ class Running:
         self.server, self.url = window.serve(self.api, key)
         self.port = self.server.server_address[1]
         self.key = key
+        self.seen = 0
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def ask(self, method, path, headers=None, body=None):
@@ -37,11 +38,10 @@ class Running:
         return json.loads(body)
 
     def done(self, timeout=60):
-        """The result of the run started last (its onDone event)."""
-        end, seen = time.time() + timeout, 0
+        """The result of the run started last (its onDone event, after the ones already seen)."""
+        end = time.time() + timeout
         while time.time() < end:
-            events, seen_now = self.api.poll(seen, wait=1)
-            seen = seen_now
+            events, self.seen = self.api.poll(self.seen, wait=1)
             for fn, args in events:
                 if fn == "onDone":
                     return args[0]
@@ -214,6 +214,7 @@ def test_page_with_the_game_found(world):
     w.reframework()
     engine.locate(w.product, "tgt", w.game)
     engine.locate(w.product, "src1", w.src1)
+    w.build.rename(w.tmp / "LocalAppData" / "DemoMod" / "build")     # where a player's build is: Pack One built
     r = Running(w)
     try:
         shown = window.self_check(r.api, r.url, timeout=60)
@@ -224,3 +225,38 @@ def test_page_with_the_game_found(world):
     assert "Source Two isn't installed on this PC" in text and "REFramework" in text, shown
     assert shown["enabled"].count("Locate...") == 1 and "checkbox" in shown["enabled"], shown
     assert "Remove everything" in shown["enabled"], shown
+    assert "Delete build data" in shown["enabled"] and "Change..." in shown["enabled"], shown
+
+
+def test_build_data_calls(world, monkeypatch, tmp_path):
+    """Issue #15: Delete build data and Change... run delete-build and move-data (a unit of the product only, the
+    folder picked here, never named by the page); Remove everything runs remove-everything, which leaves nothing."""
+    from nsm_installer import engine
+    w = world
+    w.reframework()
+    engine.locate(w.product, "tgt", w.game)
+    data = tmp_path / "LocalAppData" / "DemoMod"
+    w.build.rename(data / "build")
+    picks = iter([None, str(tmp_path / "Moved")])
+    monkeypatch.setattr(window.dialogs, "pick_folder", lambda title: next(picks))
+    r = Running(w)
+    try:
+        assert r.call("status")["game"]["found"]
+        out = r.call("delete_build", "--build=C:/Windows")
+        assert out["ok"] is False and out["code"] == 2, "an option from the page is never passed on"
+        assert r.call("move_data") is None, "nothing picked: nothing runs"
+        assert r.call("move_data") is True
+        result = r.done()
+        assert result["ok"] and result["moved"]["to"] == str(tmp_path / "Moved" / "DemoMod"), result
+        st = r.call("status")
+        assert st["build"]["path"] == str(tmp_path / "Moved" / "DemoMod" / "build") and st["build"]["chosen"]
+        assert next(u for u in st["units"] if u["unit"] == "p1")["built"]
+        assert r.call("delete_build", "p1") is True
+        result = r.done()
+        assert result["ok"] and result["deleted"]["unit"] == "p1", result
+        assert r.call("remove_everything") is True
+        result = r.done()
+        assert result["ok"] and result["left"] == [], result
+        assert not data.exists() and not (tmp_path / "Moved" / "DemoMod").exists(), "nothing of the mod is left"
+    finally:
+        r.close()

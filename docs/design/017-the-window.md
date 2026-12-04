@@ -25,7 +25,8 @@ a packaged `<Mod>.exe` with no arguments does (docs/window.md).
   address: a product link's key, REFramework's page, a credit's page or notice, a game's store page, the game's or
   build's folder from the last status.
 - **Only what the engine has:** REmix's build-data move, texture cache and delete-build rows are not moved: the engine
-  has no such commands yet. Remove everything is `uninstall all --purge`.
+  has no such commands yet. Remove everything is `uninstall all --purge`. (Since DESIGN #19: Delete build data,
+  Change... and a Remove everything that leaves nothing are back; the cache row is not.)
 
 ## Rejected
 - **The window reading status in-process** (importing the engine for the rows): the window, the tests and a player

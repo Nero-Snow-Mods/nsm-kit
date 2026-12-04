@@ -11,6 +11,11 @@ The window (issue #3) and a mod's dev scripts shell out to it.
     nsm-install build --full --record-times  # a reference build: its times and sizes into build.measured
     nsm-install uninstall pack1              # one pack (needs no source game)
     nsm-install uninstall all --purge        # the whole mod, and its player data
+    nsm-install delete-build pack1           # a unit's build and stamp (frees its space; the next install rebuilds)
+    nsm-install delete-build all             # every build, the stamps and the steps' cache
+    nsm-install move-data "D:/Games"         # the build data into D:/Games/<dataFolder>, remembered (issue #15)
+    nsm-install remove-everything            # uninstall all --purge, then every build and the remembered settings:
+                                             # the tool leaves nothing (the window's Remove everything)
     nsm-install reframework [--check] [zip]  # REFramework from the player's own download, never online
     nsm-install locate <game> <folder>       # remember where a game is (the window's Locate...); --forget
     nsm-install validate                     # check the product file (also: nsm-product validate <file>)
@@ -19,11 +24,14 @@ Every command takes --product (default: $NSM_PRODUCT, else nsm-product.json in t
 JSON object on stdout; messages go to stderr). install and uninstall take --game-dir, --dry-run, --force and --dev;
 install and build take --events (progress as JSON lines on stdout, ending with {"event": "result", ...}) and
 --cancel-on-stdin (a line "cancel" on stdin, or stdin closing, cancels); install takes --link (built files hard
-linked), --allow-older and --no-build; uninstall takes --keep-changed and --purge.
+linked), --allow-older and --no-build; uninstall takes --keep-changed and --purge; remove-everything takes
+--force, --keep-changed and --dry-run; delete-build and remove-everything take --build.
 
 Exit codes (errors.py): 0 done; 1 failed (this run's writes taken back); 2 bad arguments or product file; 3 something
-needed is missing (the game, REFramework, a source game, a build, the core); 4 not installed; 5 files in the way;
-6 busy (the game or another install running); 7 cancelled; 8 not enough free space; 9 a newer version is installed.
+needed is missing (the game, REFramework, a source game, a build, the core); 4 not installed; 5 files in the way
+(delete-build, move-data: a unit installed from the build, or build data already at the new place); 6 busy (the game,
+another install, or a build using the build data); 7 cancelled; 8 not enough free space; 9 a newer version is
+installed.
 """
 import argparse
 import json
@@ -135,6 +143,17 @@ def main(argv=None):
     un.add_argument("--keep-changed", action="store_true", help="leave files changed since install, remove the rest")
     un.add_argument("--purge", action="store_true", help="with the whole mod: also its player data")
     un.add_argument("--dry-run", action="store_true", help="check and plan only")
+    db = sub.add_parser("delete-build", parents=[common], help="delete a unit's build (frees its space)")
+    db.add_argument("unit", help="a unit with build steps, or all (every build, the stamps and the cache)")
+    db.add_argument("--build", help="the build folder (default: the data folder's build)")
+    mv = sub.add_parser("move-data", parents=[common], help="move the build data to <folder>/<dataFolder>")
+    mv.add_argument("folder", help="where the data folder goes (a folder named for the mod is made in it)")
+    rm = sub.add_parser("remove-everything", parents=[common],
+                        help="uninstall all --purge, then every build and the remembered settings")
+    rm.add_argument("--build", help="the build folder (default: the data folder's build)")
+    rm.add_argument("--force", action="store_true", help="also delete files changed since install")
+    rm.add_argument("--keep-changed", action="store_true", help="leave files changed since install, remove the rest")
+    rm.add_argument("--dry-run", action="store_true", help="check and plan only")
     r = sub.add_parser("reframework", parents=[common], help="install REFramework from the player's own download")
     r.add_argument("zip", nargs="?", help="REFramework's zip (or its dinput8.dll); default: the newest in Downloads")
     r.add_argument("--check", action="store_true", help="only say what is installed and what was found")
@@ -178,6 +197,13 @@ def main(argv=None):
         elif a.cmd == "uninstall":
             out = engine.uninstall(prod, a.units, game_dir=a.game_dir, force=a.force, keep_changed=a.keep_changed,
                                    purge=a.purge, dry_run=a.dry_run, dev=a.dev, log=say)
+        elif a.cmd == "delete-build":
+            out = {"deleted": engine.delete_build(prod, a.unit, game_dir=a.game_dir, build=a.build)}
+        elif a.cmd == "move-data":
+            out = {"moved": engine.move_data(prod, a.folder, game_dir=a.game_dir)}
+        elif a.cmd == "remove-everything":
+            out = engine.remove_everything(prod, game_dir=a.game_dir, build=a.build, force=a.force,
+                                           keep_changed=a.keep_changed, dry_run=a.dry_run, dev=a.dev, log=say)
         elif a.cmd == "reframework":
             out = {"reframework": rf.reframework(prod, a.zip, game_dir=a.game_dir, check=a.check, folder=a.downloads,
                                                  log=say)}
@@ -224,6 +250,24 @@ def main(argv=None):
                                       if u["ran"] else f"current ({u['why']})"))
         if out.get("recorded"):
             print(f"recorded times and sizes in {out['recorded']['path']}")
+    elif a.cmd == "delete-build":
+        d = out["deleted"]
+        print(f"deleted {'all build data' if d['unit'] == 'all' else f'the {d['unit']} build'}: "
+              f"{d['bytes'] / (1 << 30):.1f} GB freed")
+    elif a.cmd == "move-data":
+        m = out["moved"]
+        print(f"build data {'moved' if m['moved'] else 'now goes'} to {m['to']}"
+              + (f" ({m['bytes'] / (1 << 30):.1f} GB)" if m["moved"] else ""))
+    elif a.cmd == "remove-everything":
+        verb = "would remove" if out["dryRun"] else "removed"
+        for u in out["units"]:
+            print(f"{verb} {u['unit']}: {u['files']} files")
+        if out["dryRun"]:
+            print("would delete the build data and settings in " + ", ".join(out["folders"]))
+        else:
+            print(f"deleted the build data and settings: {out['bytes'] / (1 << 30):.1f} GB freed")
+            for p in out["left"]:
+                print(f"left (not ours): {p}")
     elif a.cmd == "locate":
         lo = out["located"]
         print(f"{lo['game']}: " + (f"{lo['path']} ({lo['via']})" if lo["found"] else "not found"))

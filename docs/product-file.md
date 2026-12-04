@@ -42,6 +42,9 @@ nsm-install status [--json] [--quick]
 nsm-install install [units...] [--force] [--allow-older] [--dry-run] [--link] [--no-build] [--events] [--cancel-on-stdin]
 nsm-install build [units...] [--full] [--record-times] [--events] [--cancel-on-stdin]
 nsm-install uninstall <units|all> [--keep-changed] [--force] [--purge] [--dry-run]
+nsm-install delete-build <unit|all>        # a unit's build and stamp; all: every build, the stamps and the cache
+nsm-install move-data <folder>             # the build data into <folder>\<dataFolder>, remembered
+nsm-install remove-everything [--keep-changed] [--force] [--dry-run]   # uninstall all --purge, then all build data
 nsm-install reframework [zip] [--check]
 nsm-install locate <game> <folder> | --forget
 nsm-install validate
