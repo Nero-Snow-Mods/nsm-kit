@@ -146,6 +146,22 @@ def test_look_words_and_credits_from_the_product(world):
     assert env["credits"] == [{"name": "Tool", "what": "does things", "license": "MIT", "url": "https://example.com/tool",
                                "notice": True}]
     assert env["org"]["name"] == "Nero Snow Mods"
+    assert env["title"] == {"text": "Demo Mod", "accent": None}        # no theme.title: the name, nothing accented
+
+
+def test_title_with_an_accented_part(world):
+    """theme.title (issue #20): the header's text and the part drawn in accentText, as REmix's "RE" white, "mix" red."""
+    w = world
+    w.edit(theme={"accentText": "#e3354f", "title": {"text": "REmix", "accent": "mix"}})
+    assert window.Api(w.mod / "nsm-product.json").env()["title"] == {"text": "REmix", "accent": "mix"}
+    if not window.edge():
+        return
+    r = Running(w)
+    try:
+        shown = window.self_check(r.api, r.url, timeout=60)
+    finally:
+        r.close()
+    assert shown["header"] == "REmix" and shown["headerAccent"] == [["mix", "rgb(227, 53, 79)"]], shown
 
 
 def test_string_table_is_complete_and_checked(world):
