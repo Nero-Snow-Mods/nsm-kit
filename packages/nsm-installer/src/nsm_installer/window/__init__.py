@@ -114,7 +114,7 @@ class Api:
         self.product = None
         self.error = None
         try:
-            self.product = products.load(self.product_path)
+            self.product = products.load(self.product_path, dev=dev)
         except InstallError as e:           # the page says so; the window still opens
             self.error = e.message
         self.text = {**default_text(), **((self.product.d.get("text") or {}) if self.product else {})}

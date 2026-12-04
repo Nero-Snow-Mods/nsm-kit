@@ -181,11 +181,14 @@ class Unit:
         self.source_game = d.get("sourceGame")
         self.order = d.get("order")
         self.released = d.get("released", True)
+        self.test = d.get("test", False)          # a dev pack shipped in a test package: its steps get NSM_TEST (#22)
         self.contents = d.get("contents")
         specs = d.get("files") if "files" in d else (product.d.get("packFiles", []) if kind == "pack" else [])
         put = lambda v: v.replace("{unit}", self.id) if isinstance(v, str) else v    # noqa: E731
         self.specs = [{k: [put(x) for x in v] if isinstance(v, list) else put(v) for k, v in s.items()} for s in specs]
-        self.steps = list(d.get("steps", []))     # its build steps (steps.py, DESIGN #15)
+        self.all_steps = list(d.get("steps", []))     # its build steps (steps.py, DESIGN #15), dev-only ones too
+        # the steps a build runs: a dev-only step (`released: false`, #18) only in a dev checkout's --dev run
+        self.steps = [s for s in self.all_steps if product.dev or s.get("released", True)]
 
     @property
     def is_core(self):
@@ -274,8 +277,8 @@ class Unit:
 class Product:
     """A loaded, checked nsm-product.json. root: the folder it is in (shipped files are relative to it)."""
 
-    def __init__(self, d, root):
-        self.d, self.root = d, Path(root)
+    def __init__(self, d, root, dev=False):
+        self.d, self.root, self.dev = d, Path(root), dev
         self.id, self.name, self.version = d["id"], d["name"], d["version"]
         self.games = d["games"]
         self.target = d["target"]
@@ -320,8 +323,9 @@ class Product:
         return next((n["why"] for n in self.never_loose if F.matches(n["pattern"], rel)), None)
 
 
-def load(path):
-    """The Product of an nsm-product.json; InstallError(USAGE) naming every problem when it doesn't check out."""
+def load(path, dev=False):
+    """The Product of an nsm-product.json; InstallError(USAGE) naming every problem when it doesn't check out. dev: a
+    dev checkout's --dev run, whose builds run dev-only steps too (#18)."""
     path = Path(path)
     if path.is_dir():
         path = path / "nsm-product.json"
@@ -334,7 +338,7 @@ def load(path):
     if problems := check(doc):
         raise InstallError(USAGE, f"{path} doesn't check out:\n  " + "\n  ".join(problems), path=str(path),
                            problems=problems)
-    return Product(doc, path.parent)
+    return Product(doc, path.parent, dev)
 
 
 def main(argv=None):

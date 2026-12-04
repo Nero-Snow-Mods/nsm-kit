@@ -115,6 +115,42 @@ def b(world, monkeypatch):
     return Builds(world, monkeypatch)
 
 
+ENV_STEP = """import os, sys
+from pathlib import Path
+d = Path(sys.argv[1]) / "natives/stm/_Demo/p1"
+d.mkdir(parents=True, exist_ok=True)
+(d / "env.user.2").write_text(os.environ.get("NSM_TEST", "-"), encoding="utf-8")
+"""
+
+
+def test_dev_only_steps_and_test_packs(b):
+    """#18: a step's `released: false` runs only in a --dev run (the product loaded with dev). #22: a test pack's steps
+    run with NSM_TEST=1, a released pack's never (not even when this process has it set)."""
+    w = b.w
+    write(w.mod, {"fake/env_step.py": ENV_STEP})
+    b.set_steps(b.steps + [{"run": ["{python}", "fake/env_step.py", "{build}"], "released": False}])
+    w.install(["base", "p1"])
+    assert b.ran() == ["one", "two", "three"] and not (b.d / "env.user.2").exists(), "a player's build: not run"
+    dev = products.load(w.mod, dev=True)
+    engine.build(dev, ["p1"], game_dir=w.game, build=w.build, sources=[f"p1={w.src1}"], dev=True)
+    assert (b.d / "env.user.2").read_text(encoding="utf-8") == "-", "a --dev run runs it; not a test pack"
+    doc = json.loads((w.mod / "nsm-product.json").read_text(encoding="utf-8"))
+    doc["packs"][0]["test"] = True
+    w.save(doc)
+    os.environ["NSM_TEST"] = "1"
+    try:
+        engine.build(products.load(w.mod, dev=True), ["p1"], game_dir=w.game, build=w.build,
+                     sources=[f"p1={w.src1}"], dev=True, full=True)
+        assert (b.d / "env.user.2").read_text(encoding="utf-8") == "1", "a test pack's steps get NSM_TEST"
+        doc["packs"][0].pop("test")
+        w.save(doc)
+        engine.build(products.load(w.mod, dev=True), ["p1"], game_dir=w.game, build=w.build,
+                     sources=[f"p1={w.src1}"], dev=True, full=True)
+        assert (b.d / "env.user.2").read_text(encoding="utf-8") == "-", "never passed on from outside"
+    finally:
+        del os.environ["NSM_TEST"]
+
+
 def test_builds(b):
     """REmix's build_cases: built before the install, current not rebuilt, stale steps rerun in order, full, a failed
     step, the next build going on from it, a hand build used as it is."""

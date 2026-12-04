@@ -532,6 +532,9 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
            "NSM_UNIT": unit.id, "NSM_CACHE": str(b.parent / "cache"),     # a step's own cache, kept between builds
            "NSM_PRODUCT_ROOT": str(ctx.roots["product"]),       # the tracer keeps what it reads there (issue #19)
            **{f"NSM_{k.upper()}": str(v) for k, v in ctx.roots.items() if v is not None and k in ("target", "source")}}
+    env.pop("NSM_TEST", None)
+    if unit.test:
+        env["NSM_TEST"] = "1"        # a dev pack shipped in a test package (#22): its steps build its dev-only rows too
     running, last = {}, {}      # the running process; each rerun step's last record (its hashes are reused)
 
     def run(i):

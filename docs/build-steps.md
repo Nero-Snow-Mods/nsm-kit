@@ -25,12 +25,14 @@ reruns only the stale ones. A step can be in any language: a Python script, a .N
 | `trace` | A Python step (`{python} <script.py> ...`) run under `nsm_installer.trace`, which reports every file it opens (REmix's step tracer). |
 | `writes` | Patterns in the build folder it may write. Default: its unit's built folders (a shared root's matching files only). A file written anywhere else fails the step. |
 | `seconds` | Its expected time on a typical PC, the bar's weight until this PC or the measured file has one. |
+| `released` | `false`: a dev-only step (#18). It runs only in a dev checkout's `--dev` run (`nsm-install ... --dev`, `nsm-window --dev`); a player's installer leaves it out of its product file, and `onlyUsed` doesn't ship its script. In a test package's test packs it ships and runs, as the pack does. A mod keeps it in step with its own data (REmix: its sheets' `released` cells, in its preflight). Default true. |
 
 Placeholders: `{python}` (the installer's Python), `{product}`, `{build}`, `{target}`, `{source}` (a pack's source
 game only), `{unit}`. A step also gets `NSM_PROGRESS=1`, `NSM_BUILD`, `NSM_UNIT`, `NSM_TARGET`, `NSM_SOURCE`,
 `NSM_PRODUCT_ROOT` (the product file's folder) and `NSM_CACHE` (a folder beside the build for its own cache, kept
-between builds) in its environment; its stdin is
-closed. Exit 0 is success; anything else fails the build, and the last lines of its output are shown.
+between builds) in its environment, and `NSM_TEST=1` when its pack is a test pack (shipped by
+`nsm-package --test-packs`, so a step can build the pack's dev-only rows too, as REmix's `test_packs.json` did; #22);
+its stdin is closed. Exit 0 is success; anything else fails the build, and the last lines of its output are shown.
 
 A step is **stale**, and reruns, when it is new or changed in the list, didn't finish, a file it read changed or is
 gone, a file its `reads` patterns match is new, or a file it wrote is missing from the build; so is every later step

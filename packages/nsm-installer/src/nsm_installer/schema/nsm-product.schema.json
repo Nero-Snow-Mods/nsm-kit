@@ -644,6 +644,10 @@
      "type": "boolean",
      "description": "false: a dev-only pack, left out of the player's installer (REmix DESIGN #94). Default true."
     },
+    "test": {
+     "type": "boolean",
+     "description": "Written by nsm-package only, never by hand: a dev pack shipped in a test package (--test-packs). Its steps run with NSM_TEST=1, so a step can build its dev-only rows too (#22)."
+    },
     "contents": {
      "type": "object",
      "additionalProperties": {
@@ -699,6 +703,10 @@
      "type": "number",
      "minimum": 0,
      "description": "Its expected time on a typical PC: its weight in the progress bar until this PC or the measured file has one."
+    },
+    "released": {
+     "type": "boolean",
+     "description": "false: a dev-only step (#18), run only by a dev checkout's --dev run and left out of the player's installer (in a test package's test packs it ships, as released). Default true."
     },
     "notes": {
      "type": "string"

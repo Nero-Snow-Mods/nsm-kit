@@ -177,7 +177,7 @@ def main(argv=None):
     if getattr(a, "cancel_on_stdin", False):
         threading.Thread(target=watch_stdin, args=(cancel,), daemon=True).start()
     try:
-        prod = products.load(a.product)
+        prod = products.load(a.product, dev=getattr(a, "dev", False))
         if a.cmd == "validate":
             out = {"product": prod.id, "version": prod.version}
         elif a.cmd == "status":
