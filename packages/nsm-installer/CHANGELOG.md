@@ -3,6 +3,13 @@
 Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
 or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
 
+## 0.4.0
+Players affected: yes, from a mod's next release packaged with it: the zip's top folder is the mod's exe, the
+notices, Python's DLL and the vcruntime DLLs, and one `files` folder; nothing else changes for them.
+- `nsm-package` puts Python's runtime, lib/ and app/ under `files/` (`files/python/`, `files/lib/`, `files/app/`),
+  leaving at the top only what Windows loads beside the exe (DESIGN #20, #37). `nsm_installer.layout` says where
+  each part is; the launcher, sitecustomize.py and the tracer find app/ and lib/ there.
+
 ## 0.3.0
 Players affected: no until a mod uses them (the DMC5 mod, #7); a product without them installs as before.
 - A shipped `files` item's `ifAbsent`: a third-party piece other mods also ship (reframework-d2d) is installed only

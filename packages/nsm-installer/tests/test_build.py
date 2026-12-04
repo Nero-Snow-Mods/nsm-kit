@@ -439,25 +439,27 @@ def test_command_line_build(b):
 
 
 def test_a_packaged_trace_keeps_the_products_files(tmp_path, monkeypatch, capfd):
-    """Packaged, sys.prefix is the package's folder, which holds app/ (the product's): the tracer keeps what a step
-    reads there, and leaves out Python's own files and lib/ (issue #19: an update reused a stale build)."""
+    """Packaged, sys.prefix is the package's folder, which holds files/app/ (the product's, DESIGN #20): the tracer
+    keeps what a step reads there, and leaves out Python's own files and files/lib/ (issue #19: an update reused a
+    stale build)."""
     import sys
     from nsm_installer import protocol, trace
     pkg = tmp_path / "Mod"
+    app, lib, py = pkg / "files" / "app", pkg / "files" / "lib", pkg / "files" / "python"
     monkeypatch.setattr(sys, "prefix", str(pkg))
     monkeypatch.setattr(sys, "base_prefix", str(pkg))
     monkeypatch.setattr(sys, "exec_prefix", str(pkg))
-    monkeypatch.setenv("NSM_PRODUCT_ROOT", str(pkg / "app"))
-    monkeypatch.setattr(trace, "reads", {str(pkg / "app" / "tools" / "step.py"), str(pkg / "app" / "sheets" / "a.json"),
-                                         str(pkg / "python314.zip" / "json" / "__init__.py"),
-                                         str(pkg / "lib" / "numpy" / "core.py"), str(tmp_path / "game" / "a.pak")})
-    monkeypatch.setattr(trace, "listed", {str(pkg / "app" / "sheets"), str(pkg / "lib")})
+    monkeypatch.setenv("NSM_PRODUCT_ROOT", str(app))
+    monkeypatch.setattr(trace, "reads", {str(app / "tools" / "step.py"), str(app / "sheets" / "a.json"),
+                                         str(py / "python314.zip" / "json" / "__init__.py"),
+                                         str(lib / "numpy" / "core.py"), str(tmp_path / "game" / "a.pak")})
+    monkeypatch.setattr(trace, "listed", {str(app / "sheets"), str(lib)})
     trace.report()
     got = [m for line in capfd.readouterr().out.splitlines() if (m := protocol.parse(line))][-1]
     mine = sorted(p for p in got["read"] if p.startswith(str(tmp_path)))     # not this test run's own modules
-    assert mine == sorted([str(pkg / "app" / "sheets" / "a.json"), str(pkg / "app" / "tools" / "step.py"),
+    assert mine == sorted([str(app / "sheets" / "a.json"), str(app / "tools" / "step.py"),
                            str(tmp_path / "game" / "a.pak")]), mine
-    assert got["listed"] == [str(pkg / "app" / "sheets")]
+    assert got["listed"] == [str(app / "sheets")]
 
 
 def test_declared_reads_skip_python_and_git_caches(b):

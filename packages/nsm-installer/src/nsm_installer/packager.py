@@ -8,20 +8,22 @@ Moved from Resident Evil REmix's tools/release/package.py (REmix main c41255ff);
 A developer tool, run in the mod's repo on Windows with a 64-bit Python (pip and PowerShell needed); it goes online
 for Python's embeddable package and the wheels. What it makes never does (DESIGN #4).
 
-What goes in:
+What goes in, laid out as layout.py says (DESIGN #20: at the top only the exe, the notices and what Windows loads beside
+the exe; everything else under files/):
 - Python's embeddable package for the Python doing the packaging (python.org's python-<v>-embed-amd64.zip, cached; its
   pythonw.exe and DLL checked to be signed by the Python Software Foundation), pythonw.exe renamed <exe>.exe and
-  python.exe left out; the ._pth naming the standard library's zip, the top folder and lib/; nsm-installer's
-  packaged/sitecustomize.py at the top, which hands every start to nsm_installer.launch (the window, the command line,
-  `run <script>` for build steps).
-- lib/: nsm-installer at the version the mod pins (`package.installer`, default requirements.txt), and the wheels in
+  python.exe left out: the exe, Python's DLL and the vcruntime DLLs at the top, the rest in files/python/; the ._pth
+  naming the standard library's zip, files/python/ and files/lib/; nsm-installer's packaged/sitecustomize.py in
+  files/lib/, which hands every start to nsm_installer.launch (the window, the command line, `run <script>` for build
+  steps).
+- files/lib/: nsm-installer at the version the mod pins (`package.installer`, default requirements.txt), and the wheels in
   `package.requirements` for that Python on 64-bit Windows. Each must be in the product's credits (CLAUDE.md rule 5)
-  and carry licence files; they go to app/third_party/<name>/.
-- app/: the product file, with dev-only packs left out (`released: false`, unless --test-packs), and the mod's files
+  and carry licence files; they go to files/app/third_party/<name>/.
+- files/app/: the product file, with dev-only packs left out (`released: false`, unless --test-packs), and the mod's files
   (`package.files`) in the repo's layout, less `inHouse` patterns, a dev pack's own files (`packFiles`), and scripts
   in `onlyUsed` folders that no shipped build step runs and no shipped code imports. Our notes stripped (strip.py),
   then scanned for private words, user folders and pointers to in-house notes; our binaries for user folders.
-- `package.add`: third-party tools and their notices, copied as they are, each naming its credit.
+- `package.add`: third-party tools and their notices, copied as they are into files/app/, each naming its credit.
 - THIRD-PARTY-NOTICES.txt at the top: the mod's own notice, then every part and where its licence is.
 
 Every check runs before the zip is written; a failed one stops packaging with what to fix. Then the package's own exe
@@ -46,7 +48,7 @@ import zipfile
 from importlib import resources
 from pathlib import Path
 
-from nsm_installer import files as F, pins, product as products, strip
+from nsm_installer import files as F, layout, pins, product as products, strip
 from nsm_installer.errors import InstallError
 
 EMBED = "https://www.python.org/ftp/python/{v}/python-{v}-embed-amd64.zip"
@@ -307,23 +309,33 @@ def embed_zip(cache, v=None):
 
 
 def runtime(dest, exe, cache):
-    """Python's embeddable package into dest, signed by the PSF, pythonw.exe as <exe>.exe, python.exe out, the ._pth
-    and sitecustomize.py. Returns the Python version."""
+    """Python's embeddable package into dest's files/python/, signed by the PSF; pythonw.exe as <exe>.exe and the DLLs
+    Windows loads beside it at the top, python.exe out; the ._pth at the top and sitecustomize.py in files/lib/.
+    Returns the Python version."""
     if platform.architecture()[0] != "64bit" or os.name != "nt":
         stop("package on Windows with a 64-bit Python (the embeddable package is the amd64 one)")
     v = platform.python_version()
     zip_path = embed_zip(cache, v)
+    py = layout.python(dest)
+    py.mkdir(parents=True)
     with zipfile.ZipFile(zip_path) as z:
-        z.extractall(dest)
+        z.extractall(py)
     short = f"python{sys.version_info[0]}{sys.version_info[1]}"
-    for f in (dest / "pythonw.exe", dest / f"{short}.dll"):
+    for f in (py / "pythonw.exe", py / f"{short}.dll"):
         status, who = signer(f)
         if status != "Valid" or who != PSF:
             stop(f"{f.name} in {zip_path} isn't signed by the {PSF} ({status}, {who!r}): delete it and package again")
-    (dest / "pythonw.exe").rename(dest / f"{exe}.exe")
-    (dest / "python.exe").unlink()
-    (dest / f"{short}._pth").write_text(f"{short}.zip\n.\nlib\nimport site\n", encoding="utf-8")
-    (dest / "sitecustomize.py").write_bytes(
+    (py / "pythonw.exe").rename(dest / f"{exe}.exe")
+    (py / "python.exe").unlink()
+    (py / f"{short}._pth").unlink()
+    for name in layout.top_files(short):
+        if not (py / name).is_file():
+            stop(f"{name} isn't in {zip_path}: delete it and package again")
+        (py / name).rename(dest / name)
+    (dest / f"{short}._pth").write_text(layout.pth(short), encoding="utf-8")
+    lib = layout.lib(dest)
+    lib.mkdir(parents=True)
+    (lib / "sitecustomize.py").write_bytes(
         resources.files("nsm_installer").joinpath("packaged/sitecustomize.py").read_bytes())
     return v
 
@@ -340,7 +352,7 @@ def libraries(dest, installer, requirements, credits):
     """lib/: nsm-installer (a requirement line or a folder) built as a wheel, then the mod's requirements as the wheels
     for this Python on 64-bit Windows: no compiler, the same files every time. Each must be credited and carry
     licence files. Returns {dist name: version}."""
-    lib = dest / "lib"
+    lib = layout.lib(dest)
     with tempfile.TemporaryDirectory() as tmp:
         pip("wheel", "--no-deps", "--wheel-dir", tmp, installer)
         wheels = list(Path(tmp).glob("*.whl"))
@@ -381,9 +393,9 @@ def licence_files(dist_info):
 
 def runtime_notices(dest, app, py):
     """Python's LICENSE.txt and the notices of what it incorporates, and each lib/ package's licence files, into
-    app/third_party/ (REmix #287). Returns {part: its folder in app/}."""
+    files/app/third_party/ (REmix #287). Returns {part: its folder in files/app/}."""
     third = app / "third_party"
-    lic = dest / "LICENSE.txt"
+    lic = layout.python(dest) / "LICENSE.txt"
     if not lic.is_file():
         stop("Python's LICENSE.txt is missing from the embeddable package")
     minor = ".".join(py.split(".")[:2])
@@ -395,7 +407,7 @@ def runtime_notices(dest, app, py):
     shutil.move(str(lic), third / "python" / "LICENSE.txt")
     (third / "python" / "INCORPORATED.txt").write_bytes(inc.read_bytes())
     out = {"python": "third_party/python"}
-    for d in sorted((dest / "lib").glob("*.dist-info")):
+    for d in sorted(layout.lib(dest).glob("*.dist-info")):
         name = norm(d.name[:-len(".dist-info")].rsplit("-", 1)[0])
         base = d / "licenses" if (d / "licenses").is_dir() else d
         for f in licence_files(d):
@@ -415,18 +427,18 @@ def top_notice(product, pkg, py, dists, where):
     exe = f"{pkg['exe']}.exe"
     lines = [f"{product.name} {product.version}.", "",
              f"{exe} is the Python Software Foundation's own pythonw.exe from Python's embeddable package, renamed; "
-             "sitecustomize.py beside it starts nsm-installer (lib/nsm_installer).", "",
+             f"{layout.LIB}/sitecustomize.py starts nsm-installer ({layout.LIB}/nsm_installer).", "",
              "Third-party software shipped here, and where each licence is:", "",
              f"- Python {py} (python.org's embeddable package: {exe}, the python DLLs and .pyd files, the standard "
-             "library's zip; PSF License Version 2): app/third_party/python/LICENSE.txt, which also holds the licences "
-             "of what the Windows build of Python links in and Microsoft's terms for its distributable code (the "
-             "vcruntime140 DLLs), and app/third_party/python/INCORPORATED.txt with the licences of the other software "
-             "in Python."]
+             f"library's zip; PSF License Version 2): {layout.APP}/third_party/python/LICENSE.txt, which also holds "
+             "the licences of what the Windows build of Python links in and Microsoft's terms for its distributable "
+             f"code (the vcruntime140 DLLs), and {layout.APP}/third_party/python/INCORPORATED.txt with the licences of "
+             "the other software in Python."]
     for name, ver in dists.items():
-        lines.append(f"- {name} {ver} (lib/): app/{where.get(norm(name), 'third_party/' + norm(name))}/")
+        lines.append(f"- {name} {ver} ({layout.LIB}/): {layout.APP}/{where.get(norm(name), 'third_party/' + norm(name))}/")
     for c in product.d.get("credits", []):
         bits = [c["name"]] + ([c["what"]] if c.get("what") else []) + [c["license"]]
-        lic = f": app/{c['notice']}" if c.get("notice") else ""
+        lic = f": {layout.APP}/{c['notice']}" if c.get("notice") else ""
         url = f" ({c['url']})" if c.get("url") else ""
         lines.append(f"- {'; '.join(bits)}{url}{lic}")
     lines += ["- The window is shown by Microsoft Edge, part of Windows; none of it is shipped here."]
@@ -494,7 +506,7 @@ def stray_exes(dest, exe, added):
     out = []
     for f in dest.rglob("*.exe"):
         rel = f.relative_to(dest).as_posix()
-        if rel == f"{exe}.exe" or any(rel.startswith(f"app/{a}/") for a in added):
+        if rel == f"{exe}.exe" or any(rel.startswith(f"{layout.APP}/{a}/") for a in added):
             continue
         out.append(rel)
     return sorted(out)
@@ -504,13 +516,13 @@ def compile_all(dest, app):
     """Bytecode beside each file, compiled here once (REmix: else every build worker compiles on a player's first
     build, all at once). Unchecked hashes (the files never change after packaging); each records its path relative to
     the package, never this PC's (REmix #1881)."""
-    for folder in (dest / "lib", app):
+    for folder in (layout.lib(dest), app):
         if not compileall.compile_dir(folder, quiet=1, workers=os.cpu_count() or 1, stripdir=str(dest),
                                       invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH):
             stop(f"some Python files in {folder.name}/ didn't compile")
     here = [str(dest).encode(), str(dest).replace("\\", "/").encode()]
     if leaks := strip.find_binary_leaks(list(app.rglob("*.pyc"))) + [
-            f for f in (dest / "lib").rglob("*.pyc") if any(h in f.read_bytes() for h in here)]:
+            f for f in layout.lib(dest).rglob("*.pyc") if any(h in f.read_bytes() for h in here)]:
         stop(f"a user folder path in compiled bytecode: {leaks[0]}")
     return sum(1 for _ in dest.rglob("*.pyc"))
 
@@ -556,7 +568,7 @@ def smoke(dest, exe):
             out.append(f"{exe}.exe status --json with no game: exit {r.returncode} (want 0 and one JSON object): "
                        f"{(r.stdout + r.stderr).strip()[-400:]}")
         script = Path(tmp) / "inside.py"
-        mods = top_modules(dest / "lib")
+        mods = top_modules(layout.lib(dest))
         script.write_text("import importlib, sys\n"
                           f"for m in {mods!r}:\n    importlib.import_module(m)\n"
                           "print('ok', sys.executable)\n", encoding="utf-8")
@@ -605,8 +617,8 @@ def package(product_file, dist=None, cache=None, test_packs=(), installer=None, 
     out(f"Python {py}'s embeddable package (signed by the {PSF}), pythonw.exe as {pkg['exe']}.exe")
     dists = libraries(dest, installer, root / pkg["requirements"] if pkg["requirements"] else None,
                       product.d.get("credits", []))
-    out(f"lib/: {', '.join(f'{n} {v}' for n, v in dists.items())}")
-    app = dest / "app"
+    out(f"{layout.LIB}/: {', '.join(f'{n} {v}' for n, v in dists.items())}")
+    app = layout.app(dest)
     copy_files(root, files, app)
     (app / "nsm-product.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     ours = files + ["nsm-product.json"]

@@ -19,21 +19,28 @@ tags); the zip never does.
 
 ## The package
 
+Players see the exe, the notices, the few files Windows has to load beside the exe, and one folder for the rest
+(DESIGN #20; `nsm_installer/layout.py` says where each part goes):
+
 ```
 <exe>.exe                     the PSF's signed pythonw.exe, renamed: the window, the command line, `run` for steps
-sitecustomize.py              hands every start to nsm_installer.launch (from nsm-installer's packaged/)
-python3XY.zip, .dll, .pyd     Python's embeddable package; python3XY._pth names the zip, the top folder and lib/
-lib/                          nsm-installer (the pinned one) and package.requirements' wheels, compiled
-app/nsm-product.json          the product file: dev packs out, test packs released, no package section, notes out
-app/...                       the mod's files in the repo's layout, notes stripped, compiled
-app/third_party/              Python's licences, each lib/ package's, and package.add's tools and notices
-app/VERSION                   the product's version (and git describe)
 THIRD-PARTY-NOTICES.txt       package.notice, then every part and where its licence is
+python3XY.dll, vcruntime140.dll, vcruntime140_1.dll
+                              loaded by Windows from the exe's folder: they can't move
+python3XY._pth                Python finds it beside its DLL: names files/python/'s zip, files/python/ and files/lib/
+files/python/                 the rest of Python's embeddable package: the standard library's zip, .pyd files and the
+                              DLLs they load (found beside each .pyd)
+files/lib/                    nsm-installer (the pinned one) and package.requirements' wheels, compiled
+files/lib/sitecustomize.py    hands every start to nsm_installer.launch (from nsm-installer's packaged/)
+files/app/nsm-product.json    the product file: dev packs out, test packs released, no package section, notes out
+files/app/...                 the mod's files in the repo's layout, notes stripped, compiled
+files/app/third_party/        Python's licences, each lib/ package's, and package.add's tools and notices
+files/app/VERSION             the product's version (and git describe)
 ```
 
 ## `package` in the product file
 
-Paths are relative to the product file's folder (app/ in the package). Patterns as elsewhere: `**/` any folders, `*`,
+Paths are relative to the product file's folder (files/app/ in the package). Patterns as elsewhere: `**/` any folders, `*`,
 `?`, case-insensitive.
 
 | Key | What | REmix's |
@@ -46,7 +53,7 @@ Paths are relative to the product file's folder (app/ in the package). Patterns 
 | `requirements` | lib/'s packages besides nsm-installer: the wheels for this Python on 64-bit Windows. Each must be in `credits`. | `tools/release/requirements.txt`, `DISTS` |
 | `installer` | The requirements file with the nsm-installer pin (default `requirements.txt`): what ships, and what the release gate checks. | - |
 | `check` | Command lines run first (`{python}`, `{product}`); a non-zero exit stops packaging. The mod's own "is the tool the official one", "are the helpers built". | `upscaler()`, `audio_tools()`, `native.load()` |
-| `add` | `{from, to, include, credit}`: third-party tools and their notices, copied as they are into app/`to`. A name in `include` without wildcards must be there. `credit` names its `credits` entry. | `bundle_upscaler()`, `bundle_audio_tools()` |
+| `add` | `{from, to, include, credit}`: third-party tools and their notices, copied as they are into files/app/`to`. A name in `include` without wildcards must be there. `credit` names its `credits` entry. | `bundle_upscaler()`, `bundle_audio_tools()` |
 | `keepNotes` | Our files whose comments and note cells are data. | `KEEP_NOTES` |
 | `privateWords` | An in-house JSON file `{"words": [], "people": [], "paths": []}`: names, usernames and ids that never ship; the authors' names (fine in credits, not in a code aside); prefixes of the in-house notes (`docs/wiki/`). Never shipped itself; missing means none (a public checkout). | `tools/check/private_words.py`, `LEAKS` |
 | `binaries` | Our own built binaries in app/, scanned for user folder paths. | `src/native/bin/*.dll` |
@@ -104,7 +111,7 @@ From REmix's wiki page on the packaged installer, and what this move found. Test
   `[sys.executable, "run", "worker.py", ...]`.
 - **A first argument starting with `-` is Python's own**, read before sitecustomize.py runs: no command of the exe
   starts with one (`run -m` is fine: Python takes `run` as the script and leaves the rest).
-- **pip `--target` writes console-script launchers** (exes) into lib/bin: removed, so the only exe of ours is the
+- **pip `--target` writes console-script launchers** (exes) into files/lib/bin: removed, so the only exe of ours is the
   renamed `pythonw.exe` (`test_only_one_exe_of_ours`).
 - **A security-only Python has no embeddable package** (3.12 now): package with a Python in bugfix support
   that nsm-installer has Python's notices for (`packaged/python/incorporated-<x.y>.txt`; 3.14 now). Adding a version:
