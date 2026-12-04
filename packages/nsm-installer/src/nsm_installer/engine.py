@@ -644,10 +644,19 @@ def uninstall(product, units, *, game_dir=None, force=False, keep_changed=False,
 
 
 def _purge(game, folders):
-    """Delete the player-data folders whole: only once no unit is installed."""
+    """Delete the player data: its folders whole, its files and the files its patterns match (#29); only once no unit
+    is installed. The folders a file sat in go too while empty, inside the product's ownFolders."""
     gone = []
     for rel in folders:
         d = game.root / rel
+        pattern = any(c in rel for c in "*?")
+        if pattern or d.is_file():
+            files = game.found(rel) if pattern else [rel]
+            for f in files:
+                (game.root / f).unlink()
+                gone.append(f)
+            F.prune_empty_parents(game.root, files, game.product.own_folders)
+            continue
         for f in sorted(d.rglob("*"), key=lambda p: -len(p.parts)) if d.is_dir() else ():
             if f.is_file():
                 f.unlink()

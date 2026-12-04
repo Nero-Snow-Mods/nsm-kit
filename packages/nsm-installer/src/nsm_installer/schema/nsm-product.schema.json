@@ -276,9 +276,9 @@
   "playerData": {
    "type": "array",
    "items": {
-    "$ref": "#/$defs/path"
+    "$ref": "#/$defs/pattern"
    },
-   "description": "Folders the mod writes while playing (scores, settings, logs): no unit's, kept on uninstall unless --purge with the whole mod (REmix DESIGN #60)."
+   "description": "What the mod writes while playing (scores, settings, logs): folders, files or patterns (a file in a folder a unit installs into, #29); no unit's, kept on uninstall unless --purge with the whole mod (REmix DESIGN #60)."
   },
   "shared": {
    "type": "array",

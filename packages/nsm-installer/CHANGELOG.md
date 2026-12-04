@@ -8,6 +8,8 @@ Players affected: no until a mod uses them (the DMC5 mod, #7); a product without
 - A shipped `files` item's `ifAbsent`: a third-party piece other mods also ship (reframework-d2d) is installed only
   where nothing is at its path; a copy already there is left alone and isn't a conflict, and one of ours another mod
   has changed since is handed over (kept on uninstall, off the record); status lists both as `leftAlone` (#28).
+- `playerData` names files and patterns as well as folders (KH2 Sora's `progress.json`, in a folder his pack
+  installs into): kept on uninstall, purged with the whole mod (#29).
 
 ## 0.2.0
 Players affected: yes. Remove everything now deletes the build data too (about 4.5 GB for REmix's Requiem pack), as

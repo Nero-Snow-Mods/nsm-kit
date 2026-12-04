@@ -24,7 +24,7 @@ any part of a name, `?` one character, case-insensitive.
 | `build.measured` | A JSON file beside the product file with a reference build's step times and unit sizes (`nsm-install build --full --record-times` writes it): the bar's weights and the free-space check. |
 | `ownFolders` | Folders only this mod writes in; emptied ones are removed on uninstall, up to these. |
 | `index` | `{"path": ...}`: a file the installer writes from what is installed (`packs` in order, `titles`, `product`, `version`, `dev`), for the mod's scripts. |
-| `playerData` | Folders written while playing; kept on uninstall unless `--purge` with the whole mod. |
+| `playerData` | What the mod writes while playing: folders, files or patterns (a file in a folder a unit installs into); kept on uninstall unless `--purge` with the whole mod, which also removes the folders a purged file leaves empty inside `ownFolders`. |
 | `shared` | `{"pattern", "what"}`: files only this mod may write; status names another writer's copy (DESIGN #13). |
 | `neverLoose` | `{"pattern", "why"}`: files that must never be loose in the game; no unit may install one, status flags one. |
 | `links` | The window's links, opened in the player's browser, by key (`releases`, `issues`, ...); a link's label is `text["link.<key>"]` (DESIGN #17). |
