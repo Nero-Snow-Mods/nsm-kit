@@ -150,14 +150,14 @@ def test_the_package_holds_what_the_product_names(mod, tmp_path):
     app = tmp_path / "app"
     packager.copy_files(mod, files, app)
     doc = packager.shipped_doc(p, dev)
-    assert packager.named_but_missing(doc, app) == ["credit 'Some Tool': third_party/some_tool/LICENSE.txt isn't in app/"]
+    assert packager.named_but_missing(doc, app) == ["credit 'Some Tool': third_party/some_tool/LICENSE.txt isn't in files/app/"]
     packager.add_third_party(mod, app, pkg, doc["credits"])
     assert packager.named_but_missing(doc, app) == []
     (app / "tools/build/step_a.py").unlink()
     (app / "src/autorun/demo_main.lua").unlink()
     assert sorted(packager.named_but_missing(doc, app)) == [
         "base: no file under src/autorun matching ['demo_*.lua']",
-        "p1: step 'step_a.py' runs tools/build/step_a.py, which isn't in app/"]
+        "p1: step 'step_a.py' runs tools/build/step_a.py, which isn't in files/app/"]
 
 
 def test_add_copies_only_the_kept_files_and_needs_each(mod, tmp_path):
@@ -172,10 +172,14 @@ def test_add_copies_only_the_kept_files_and_needs_each(mod, tmp_path):
 
 def test_only_one_exe_of_ours(tmp_path):
     """Antivirus and mod sites look at every exe: ours is the renamed pythonw.exe; pip's --target launchers are out."""
-    write(tmp_path, {"DemoMod.exe": b"", "app/third_party/some_tool/tool.exe": b"", "lib/bin/nsm-install.exe": b"",
-                     "app/tools/sneaky.exe": b""})
+    write(tmp_path, {"DemoMod.exe": b"", "files/app/third_party/some_tool/tool.exe": b"",
+                     "files/lib/bin/nsm-install.exe": b"", "files/app/tools/sneaky.exe": b""})
     assert packager.stray_exes(tmp_path, "DemoMod", ["third_party/some_tool"]) == [
-        "app/tools/sneaky.exe", "lib/bin/nsm-install.exe"]
+        "files/app/tools/sneaky.exe", "files/lib/bin/nsm-install.exe"]
+    # #40: our own built program (a mod's converter), named in package.binaries, ships
+    write(tmp_path, {"files/app/bin/forge/forge.exe": b""})
+    assert packager.stray_exes(tmp_path, "DemoMod", ["third_party/some_tool"], ["bin/forge/*.exe", "tools/*.dll"]) == [
+        "files/app/tools/sneaky.exe", "files/lib/bin/nsm-install.exe"]
 
 
 def test_product_rules_for_the_package(mod):
@@ -274,7 +278,7 @@ def test_notice_lists_every_part(mod):
     text = packager.top_notice(p, pkg, "3.14.7", {"nsm-installer": "0.1.0", "numpy": "2.5.4"},
                                {"nsm-installer": "third_party/nsm-installer", "numpy": "third_party/numpy"})
     for want in ("Demo Mod 1.2.0", "DemoMod.exe", "Python 3.14.7", "nsm-installer 0.1.0", "numpy 2.5.4",
-                 "Some Tool; Converts things; MIT", "app/third_party/some_tool/LICENSE.txt", "Microsoft Edge"):
+                 "Some Tool; Converts things; MIT", "files/app/third_party/some_tool/LICENSE.txt", "Microsoft Edge"):
         assert want in text, want
 
 
@@ -375,16 +379,23 @@ def test_whole_package(mod, tmp_path):
         raise
     assert z.name == "DemoMod-1.2.0-test.zip"
     names = set(zipfile.ZipFile(z).namelist())
-    for want in ("DemoMod/DemoMod.exe", "DemoMod/sitecustomize.py", "DemoMod/THIRD-PARTY-NOTICES.txt",
-                 "DemoMod/app/nsm-product.json", "DemoMod/app/VERSION", "DemoMod/app/tools/build/step_a.py",
-                 "DemoMod/app/third_party/python/LICENSE.txt", "DemoMod/app/third_party/python/INCORPORATED.txt",
-                 "DemoMod/app/third_party/nsm-installer/LICENSE", "DemoMod/app/third_party/some_tool/tool.exe",
-                 "DemoMod/lib/nsm_installer/__init__.py"):
+    for want in ("DemoMod/DemoMod.exe", "DemoMod/files/lib/sitecustomize.py", "DemoMod/THIRD-PARTY-NOTICES.txt",
+                 "DemoMod/files/app/nsm-product.json", "DemoMod/files/app/VERSION",
+                 "DemoMod/files/app/tools/build/step_a.py", "DemoMod/files/app/third_party/python/LICENSE.txt",
+                 "DemoMod/files/app/third_party/python/INCORPORATED.txt",
+                 "DemoMod/files/app/third_party/nsm-installer/LICENSE",
+                 "DemoMod/files/app/third_party/some_tool/tool.exe", "DemoMod/files/lib/nsm_installer/__init__.py"):
         assert want in names, want
-    for never in ("DemoMod/python.exe", "DemoMod/pythonw.exe", "DemoMod/app/docs/notes.md",
-                  "DemoMod/app/tools/build/step_b.py", "DemoMod/app/tools/private_words.json"):
+    for never in ("DemoMod/python.exe", "DemoMod/pythonw.exe", "DemoMod/files/python/python.exe",
+                  "DemoMod/files/python/pythonw.exe", "DemoMod/files/app/docs/notes.md",
+                  "DemoMod/files/app/tools/build/step_b.py", "DemoMod/files/app/tools/private_words.json"):
         assert never not in names, never
-    assert not [n for n in names if n.startswith("DemoMod/lib/bin/")]
+    assert not [n for n in names if n.startswith("DemoMod/files/lib/bin/")]
+    # DESIGN #20: at the top, the exe, the notices, what Windows loads beside the exe, and files/
+    short = f"python{sys.version_info[0]}{sys.version_info[1]}"
+    top = {n.split("/")[1] for n in names if n.count("/") >= 1 and n.split("/")[1]}
+    assert top == {"DemoMod.exe", "THIRD-PARTY-NOTICES.txt", f"{short}.dll", f"{short}._pth", "vcruntime140.dll",
+                   "vcruntime140_1.dll", "files"}, top
     exe = tmp_path / "dist/DemoMod/DemoMod.exe"
     # REmix #1070: a zip downloaded in a browser marks every file it extracts; the exe and its DLLs must still run
     for f in (tmp_path / "dist/DemoMod").rglob("*"):

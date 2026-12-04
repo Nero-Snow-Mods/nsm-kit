@@ -16,7 +16,7 @@ import os
 import runpy
 import sys
 
-from nsm_installer import protocol
+from nsm_installer import layout, protocol
 
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
 reads, listed = set(), set()
@@ -88,7 +88,7 @@ def report():
     root = os.path.abspath(root) if root else None
     python = {os.path.abspath(p) for p in (sys.prefix, sys.base_prefix, sys.exec_prefix)}
     libs = {os.path.abspath(p) for p in sys.path if "site-packages" in p}
-    libs |= {os.path.join(p, "lib") for p in python}                 # a package's lib/: its wheels, nsm-installer
+    libs |= {os.path.join(p, *layout.LIB.split("/")) for p in python}    # a package's lib/: wheels, nsm-installer
     libs.add(os.path.dirname(os.path.abspath(__file__)))           # nsm_installer: the installer's, not the step's
     mods = {_path(getattr(m, "__file__", None)) for m in list(sys.modules.values())}
     got = sorted(p for p in reads | mods if p and _ours(p, root, libs, python) and "__pycache__" not in p)

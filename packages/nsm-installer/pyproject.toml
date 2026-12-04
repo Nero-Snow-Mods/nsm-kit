@@ -1,6 +1,6 @@
 [project]
 name = "nsm-installer"
-version = "0.3.0"
+version = "0.4.0"
 description = "Nero Snow Mods' player installer: one engine, window and packager for every mod, configured by nsm-product.json."
 readme = "README.md"
 license = "MIT"

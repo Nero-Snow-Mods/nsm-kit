@@ -22,9 +22,11 @@ from pathlib import Path
 
 
 def app_root():
-    """app/ beside the exe (packaged: the product file and the mod's files), else the current folder."""
+    """files/app/ beside the exe (packaged: the product file and the mod's files, DESIGN #20), else the current
+    folder."""
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent / "app"
+        from nsm_installer import layout
+        return layout.app(Path(sys.executable).resolve().parent)
     return Path.cwd()
 
 
