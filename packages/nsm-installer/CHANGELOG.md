@@ -3,6 +3,27 @@
 Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
 or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
 
+## 0.5.0
+Players affected: yes, from a mod's next release packaged with it: the window's pack list scrolls in its own box
+(the page scrolls only when the window is too short even then); an install into a game folder past 260 characters
+works without Windows' long paths setting; the window names the REFramework build it found and can clear the build
+cache; rebuilds are quicker for a step that takes back unchanged files, and for a mod that sets `build.jobs`.
+- The window's pack list fills the space between the top and the log buttons and scrolls inside it, at least three
+  and a half rows tall; the page itself scrolls only below that (#42).
+- Fixed: every file operation in the game goes through the extended (`\\?\`) path, so a safety copy or an installed
+  file past 260 characters no longer stops an install or uninstall on a PC without long paths turned on (#34).
+- REFramework builds are named by their commit: a release as its tag ("v1.5.9.1, built 2025-03-05"), a nightly by
+  its date and commit ("nightly, built 2026-12-03, 898a284"), in `status`, `reframework` and the window (#27).
+- `nsm-install clear-cache` and the window's Build cache row: the steps' cache (`NSM_CACHE`) cleared on its own,
+  under the build lock (#25).
+- A step's `released: false`: a dev-only step, run only with `--dev` and left out of a player's product file; a test
+  package's test packs keep theirs and their steps get `NSM_TEST=1` (#18, #22).
+- A rerun step's old files wait in its stash (`NSM_STASH`, `nsm_installer.stash.take`) for it to take back unchanged
+  instead of making them again (#23).
+- `build.jobs`: up to that many of a unit's steps run at once, each waiting for the earlier steps whose files it
+  uses (by the last build's records, or the measured `waits` that `--record-times` now writes), side by side only
+  when their `writes` can't overlap (#13). Default 1: one at a time, as before.
+
 ## 0.4.1
 Players affected: yes, from a mod's next release packaged with it: a player who pip-installed a package (numpy,
 Pillow) for their own Python of the same version no longer risks the mod's exe loading theirs instead of the one it
