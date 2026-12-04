@@ -111,9 +111,9 @@ def unowned(product, build):
     unit, or an old layout)."""
     if build is None or not Path(build).is_dir():
         return []
-    roots = tuple(r.rstrip("/") + "/" for u in product.units() for r in u.built_roots())
+    units = product.units()
     return sorted(rel for rel in F.walk(build, build)
-                  if not rel.startswith(roots) and not any(F.matches(p, rel) for p in product.build_ignore))
+                  if not any(u.owns_built(rel) for u in units) and not any(F.matches(p, rel) for p in product.build_ignore))
 
 
 # ------------------------------------------------------------------ installing one unit
@@ -746,10 +746,10 @@ def delete_build(product, unit, *, game_dir=None, build=None):
                     removed.append(str(p))
         else:
             roots = product.unit(unit).built_roots()
-            for root in roots:
-                if (build / root).exists():
-                    gone += _rmtree(build / root)
-                    removed.append(str(build / root))
+            for part in product.unit(unit).built_parts(build):     # a shared root (#32): only the unit's files
+                if part.exists():
+                    gone += _rmtree(part)
+                    removed.append(str(part))
             F.prune_empty_parents(build, [f"{r.rstrip('/')}/x" for r in roots], {r.split("/")[0] for r in roots})
             stamp = steps.stamp_path(build, unit)
             if stamp.exists():

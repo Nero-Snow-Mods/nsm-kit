@@ -23,7 +23,7 @@ reruns only the stale ones. A step can be in any language: a Python script, a .N
 | `name` | How the window and the measured file name it. Default: the program's name and its own switches. |
 | `reads` | Patterns of the files it reads: in the product's folder (hashed), or after `{target}/`, `{source}/` (compared by size and time: games are too big to hash) or `{build}/` (another step's files). |
 | `trace` | A Python step (`{python} <script.py> ...`) run under `nsm_installer.trace`, which reports every file it opens (REmix's step tracer). |
-| `writes` | Patterns in the build folder it may write. Default: its unit's built folders. A file written anywhere else fails the step. |
+| `writes` | Patterns in the build folder it may write. Default: its unit's built folders (a shared root's matching files only). A file written anywhere else fails the step. |
 | `seconds` | Its expected time on a typical PC, the bar's weight until this PC or the measured file has one. |
 
 Placeholders: `{python}` (the installer's Python), `{product}`, `{build}`, `{target}`, `{source}` (a pack's source

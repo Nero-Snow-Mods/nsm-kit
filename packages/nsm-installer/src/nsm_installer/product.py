@@ -76,6 +76,14 @@ def rule_errors(doc):
             for key in ("to", "built", "from"):
                 if "{" in spec.get(key, "").replace("{unit}", ""):
                     out.append(f"{u.get('id')}: {spec[key]}: the only placeholder is {{unit}}")
+    built = [(u.get("id"), s["built"].replace("{unit}", u.get("id") or "x").rstrip("/"), bool(s.get("include")))
+             for u in units for s in u.get("files", doc.get("packFiles", []) if u is not doc.get("core") else [])
+             if "built" in s]
+    for i, (a, ra, ia) in enumerate(built):
+        for b, rb, ib in built[i + 1:]:
+            if a != b and (ra == rb or rb.startswith(ra + "/") or ra.startswith(rb + "/")) and not (ia and ib and ra == rb):
+                out.append(f"{a} and {b}: built roots {ra} and {rb} overlap; units share a built folder only by the "
+                           "same root, each with include (#32)")
     for u in units:
         out += step_errors(u, u is not doc.get("core") and u.get("sourceGame") is not None)
     out += text_errors(doc)
@@ -175,8 +183,8 @@ class Unit:
         self.released = d.get("released", True)
         self.contents = d.get("contents")
         specs = d.get("files") if "files" in d else (product.d.get("packFiles", []) if kind == "pack" else [])
-        self.specs = [{k: v.replace("{unit}", self.id) if isinstance(v, str) else v for k, v in s.items()}
-                      for s in specs]
+        put = lambda v: v.replace("{unit}", self.id) if isinstance(v, str) else v    # noqa: E731
+        self.specs = [{k: [put(x) for x in v] if isinstance(v, list) else put(v) for k, v in s.items()} for s in specs]
         self.steps = list(d.get("steps", []))     # its build steps (steps.py, DESIGN #15)
 
     @property
@@ -186,19 +194,52 @@ class Unit:
     def built_roots(self):
         return [s["built"] for s in self.specs if "built" in s]
 
+    def owns_built(self, rel):
+        """Whether a build file (relative to the build) is this unit's: under one of its built roots, and matching that
+        item's include when it has one (a root shared with other units by file name, issue #32)."""
+        for s in self.specs:
+            if "built" in s:
+                root = s["built"].rstrip("/") + "/"
+                if rel.startswith(root) and (not s.get("include") or
+                                             any(F.matches(p, rel[len(root):]) for p in s["include"])):
+                    return True
+        return False
+
+    def built_files(self, build):
+        """{path in the build (= in the game): file} of this unit's built files."""
+        out = {}
+        for s in self.specs if build is not None else ():
+            if "built" in s:
+                root = s["built"].rstrip("/")
+                out.update((rel, p) for rel, p in F.walk(Path(build) / root, build).items()
+                           if not s.get("include") or any(F.matches(q, rel[len(root) + 1:]) for q in s["include"]))
+        return out
+
+    def built_parts(self, build):
+        """What clearing this unit's build deletes: its own roots whole, and in a root it shares by include (#32) only
+        its matching files."""
+        out = []
+        for s in self.specs:
+            if "built" in s and not s.get("include"):
+                out.append(Path(build) / s["built"])
+            elif "built" in s:
+                root = s["built"].rstrip("/")
+                out += [p for rel, p in F.walk(Path(build) / root, build).items()
+                        if any(F.matches(q, rel[len(root) + 1:]) for q in s["include"])]
+        return out
+
     def sources(self, build):
         """{path in the game: (the file to install, whether it is a built one)} of this unit: its shipped files (from
         the product folder) and its built ones (from the build folder, which an install may hard link)."""
         out = {}
         for s in self.specs:
             if "built" in s:
-                if build is not None:
-                    out.update((rel, (p, True)) for rel, p in F.walk(Path(build) / s["built"], build).items())
                 continue
             src = self.product.root / s["from"]
             for rel, path in F.walk(src, src).items():
                 if not s.get("include") or any(F.matches(p, rel) for p in s["include"]):
                     out[f"{s['to'].rstrip('/')}/{rel}"] = (path, False)
+        out.update((rel, (p, True)) for rel, p in self.built_files(build).items())
         return dict(sorted(out.items()))
 
     def if_absent(self, rel):
@@ -218,14 +259,9 @@ class Unit:
 
     def has_files(self, build):
         """Any file of the unit: stops at the first."""
-        for s in self.specs:
-            if "built" in s:
-                for _, _, names in os.walk(Path(build) / s["built"]) if build is not None else ():
-                    if names:
-                        return True
-            elif self.files_from(s):
-                return True
-        return False
+        if self.built_files(build):
+            return True
+        return any(self.files_from(s) for s in self.specs if "from" in s)
 
     def files_from(self, s):
         src = self.product.root / s["from"]

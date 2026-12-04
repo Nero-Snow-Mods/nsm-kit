@@ -582,10 +582,17 @@
       "built"
      ],
      "additionalProperties": false,
-     "description": "Every file under `built` in the build folder, installed at the same path in the game (REmix DESIGN #59).",
+     "description": "Every file under `built` in the build folder (with `include`, those matching, relative to `built`: a folder shared with other units by file name, #32), installed at the same path in the game (REmix DESIGN #59).",
      "properties": {
       "built": {
        "$ref": "#/$defs/path"
+      },
+      "include": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "$ref": "#/$defs/pattern"
+       }
       },
       "note": {
        "type": "string"

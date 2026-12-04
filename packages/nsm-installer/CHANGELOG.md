@@ -10,6 +10,9 @@ Players affected: no until a mod uses them (the DMC5 mod, #7); a product without
   has changed since is handed over (kept on uninstall, off the record); status lists both as `leftAlone` (#28).
 - `playerData` names files and patterns as well as folders (KH2 Sora's `progress.json`, in a folder his pack
   installs into): kept on uninstall, purged with the whole mod (#29).
+- A `built` item's `include`: packs that build into one shared game folder (the DMC5 packs' Wwise banks) each own
+  only their matching files there, for install, a step's default `writes`, a full rebuild and `delete-build` (#32).
+  `{unit}` is filled in inside `include` patterns too; the validator refuses overlapping built roots.
 
 ## 0.2.0
 Players affected: yes. Remove everything now deletes the build data too (about 4.5 GB for REmix's Requiem pack), as
