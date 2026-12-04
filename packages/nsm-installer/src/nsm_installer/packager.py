@@ -230,13 +230,13 @@ def named_but_missing(doc, app):
             rel = first.removeprefix("{product}/").replace("{unit}", u.id)
             looks_local = "{" not in rel and ("/" in rel or rel.endswith((".py", ".exe", ".bat", ".cmd")))
             if looks_local and not (app / rel).is_file():
-                out.append(f"{u.id}: step {products.step_name(s)!r} runs {rel}, which isn't in app/")
+                out.append(f"{u.id}: step {products.step_name(s)!r} runs {rel}, which isn't in {layout.APP}/")
     logo = (doc.get("theme") or {}).get("logo")
     for what, rel in ([("theme.logo", logo)] if logo else []) + [
             (f"credit {c['name']!r}", c["notice"]) for c in doc.get("credits", []) if c.get("notice")] + (
             [("build.measured", doc["build"]["measured"])] if (doc.get("build") or {}).get("measured") else []):
         if not (app / rel).is_file():
-            out.append(f"{what}: {rel} isn't in app/")
+            out.append(f"{what}: {rel} isn't in {layout.APP}/")
     return out
 
 

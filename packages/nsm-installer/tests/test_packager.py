@@ -150,14 +150,14 @@ def test_the_package_holds_what_the_product_names(mod, tmp_path):
     app = tmp_path / "app"
     packager.copy_files(mod, files, app)
     doc = packager.shipped_doc(p, dev)
-    assert packager.named_but_missing(doc, app) == ["credit 'Some Tool': third_party/some_tool/LICENSE.txt isn't in app/"]
+    assert packager.named_but_missing(doc, app) == ["credit 'Some Tool': third_party/some_tool/LICENSE.txt isn't in files/app/"]
     packager.add_third_party(mod, app, pkg, doc["credits"])
     assert packager.named_but_missing(doc, app) == []
     (app / "tools/build/step_a.py").unlink()
     (app / "src/autorun/demo_main.lua").unlink()
     assert sorted(packager.named_but_missing(doc, app)) == [
         "base: no file under src/autorun matching ['demo_*.lua']",
-        "p1: step 'step_a.py' runs tools/build/step_a.py, which isn't in app/"]
+        "p1: step 'step_a.py' runs tools/build/step_a.py, which isn't in files/app/"]
 
 
 def test_add_copies_only_the_kept_files_and_needs_each(mod, tmp_path):
