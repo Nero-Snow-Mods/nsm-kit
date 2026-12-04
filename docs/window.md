@@ -20,7 +20,8 @@ nsm-window --check out.json                               # draw it in headless 
   browser, and the installer puts it in from the player's download.
 - **The core**, with a checkbox when `core.alone` is true; **packs**, each with its source game (Locate... when that
   isn't found, and then it can't be picked), what it holds (`contents`, labelled `text["contents.<kind>"]`), installed
-  / update ready / built.
+  / update ready / built. A long pack list scrolls in its own box (about six rows high), so Install and the rest stay
+  in view; a redraw keeps where the player scrolled it (issue #42).
 - **Space**: the build folder and its drive's free space, Change... (`move-data`: a folder the player picks, the
   build data moved into `<it>\<dataFolder>`), and Remove everything (`remove-everything`: the whole mod uninstalled with
   its player data, then every build and the remembered settings: nothing is left, DESIGN #19). A pack built and not
@@ -36,9 +37,10 @@ happens, and 20 s after it stops asking (the window closed) a running install is
 Started again, it brings the open window to the front (`%TEMP%\nsm-<id>-window.json`).
 
 ## Packaged
-`packaged/sitecustomize.py` goes at the top of the embeddable Python package (issue #4), with `pythonw.exe` renamed to
-the mod's name and its files, `nsm-product.json` included, in `app/` beside it; the `._pth` puts `nsm_installer` on
-the path. It hands every start to `nsm_installer.launch`: no arguments, the window; a command, `nsm-install`;
-`run <script>`, a script of the mod's (relative to `app/`). REmix's traps for the packaged window (a first argument
+`packaged/sitecustomize.py` goes in the package's `files/lib/` (issue #4, DESIGN #20), with `pythonw.exe` renamed to
+the mod's name and its files, `nsm-product.json` included, in `files/app/`; the `._pth` beside the exe puts
+`files/lib/` on the path. It hands every start to `nsm_installer.launch`: no arguments, the window; a command,
+`nsm-install`; `run <script>`, a script of the mod's (relative to `files/app/`). Its `sys.path` is only the package's
+own folders, never the player's user site-packages (issue #39). REmix's traps for the packaged window (a first argument
 starting with `-` is Python's; the exe has no console; test it as a new player) are in REmix's
 `docs/wiki/remix/workflow/installer-window.md`.

@@ -40,6 +40,10 @@
   div.thumb { display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 11px;
               text-align: center; padding: 4px; }
   .packs .row { padding: 7px 0; }
+  /* a long pack list scrolls in its own box (issue #42): six and a half rows show, the half saying there is more, and
+     Install stays in view below it */
+  .pack-list { max-height: 375px; overflow-y: auto; margin-right: -10px; padding-right: 10px;
+               scrollbar-width: thin; scrollbar-color: #4a5058 transparent; }
   button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 7px;
            padding: 6px 12px; cursor: pointer; white-space: nowrap; }
   button:hover:not(:disabled) { border-color: #4a5058; }
@@ -161,6 +165,7 @@ window.addEventListener("beforeunload", e => { if (busy) { e.preventDefault(); e
                   placeholders: document.querySelectorAll("div.thumb").length, enabled: buttons,
                   title: document.title, accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
                   header: $("title").textContent,
+                  packList: (l => l && {height: l.clientHeight, scrollHeight: l.scrollHeight})($("pack-list")),
                   headerAccent: [...$("title").querySelectorAll("span")].map(x => [x.textContent, getComputedStyle(x).color])});
   }
 })();
@@ -255,6 +260,7 @@ function render() {
   h += `</section>`;
   h += `<section class="packs"><h2>${te("packs.heading")}</h2>`;
   if (!packs.length) h += `<div class="note">${te("packs.none")}</div>`;
+  h += `<div class="pack-list" id="pack-list">`;
   for (const p of packs.filter(p => p.unknown)) {
     h += `<div class="row"><input type="checkbox" disabled>
       <div class="grow"><div class="name">${esc(p.title)}</div><div class="sub wrap">${te("pack.unknown")}</div></div>
@@ -283,6 +289,7 @@ function render() {
         title="${te("button.deleteBuildTip")}">${te("button.deleteBuild")}</button>` : ""}
     </div>`;
   }
+  h += `</div>`;
   const want = [...picked].filter(u => u !== core?.unit), n = want.length + (picked.has(core?.unit) ? 1 : 0);
   h += `<div class="actions" style="margin-top:14px">
       <button class="primary" onclick="install()" ${n && can && rf ? "" : "disabled"}>${n ? te("install.go", {n}) : te("install.pick")}</button>
@@ -303,7 +310,9 @@ function render() {
         : `<button class="danger" onclick="confirming = true; render()" ${can ? "" : "disabled"}>${te("remove.name")}</button>`}</div>
     </section>`;
   }
+  const listTop = $("pack-list")?.scrollTop;      // a redraw keeps the list where the player scrolled it
   app.innerHTML = h;
+  if (listTop) $("pack-list").scrollTop = listTop;
   fit();
   watchGame();
 }
