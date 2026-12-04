@@ -20,8 +20,10 @@ nsm-window --check out.json                               # draw it in headless 
   browser, and the installer puts it in from the player's download.
 - **The core**, with a checkbox when `core.alone` is true; **packs**, each with its source game (Locate... when that
   isn't found, and then it can't be picked), what it holds (`contents`, labelled `text["contents.<kind>"]`), installed
-  / update ready / built. A long pack list scrolls in its own box (about six rows high), so Install and the rest stay
-  in view; a redraw keeps where the player scrolled it (issue #42).
+  / update ready / built. The window is one column as tall as the window (issue #42): the game at the
+  top, the log and footer at the bottom, and the packs taking the height between, their list scrolling in its own
+  box (a redraw keeps where the player scrolled it). Only when that list is at its least (three and a half rows) and
+  still doesn't fit does the window scroll. It opens sized to show every pack, up to 92% of the screen.
 - **Space**: the build folder and its drive's free space, Change... (`move-data`: a folder the player picks, the
   build data moved into `<it>\<dataFolder>`), and Remove everything (`remove-everything`: the whole mod uninstalled with
   its player data, then every build and the remembered settings: nothing is left, DESIGN #19). A pack built and not

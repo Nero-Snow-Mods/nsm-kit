@@ -40,10 +40,16 @@
   div.thumb { display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 11px;
               text-align: center; padding: 4px; }
   .packs .row { padding: 7px 0; }
-  /* a long pack list scrolls in its own box (issue #42): six and a half rows show, the half saying there is more, and
-     Install stays in view below it */
-  .pack-list { max-height: 375px; overflow-y: auto; margin-right: -10px; padding-right: 10px;
+  /* issue #42: the window is one column as tall as the window. The top (header, game) stays at the top, the log and the
+     footer at the bottom, and the packs take the height between, their list scrolling in its own box. Only when that
+     list is at its least (about three rows, minHeight set by fit()) and still doesn't fit does the page scroll. */
+  body { height: 100vh; overflow-y: auto; display: flex; flex-direction: column; }
+  body > *, #app > * { flex: none; }
+  #app { flex: 1 0 auto; display: flex; flex-direction: column; min-height: 0; }
+  #app > .packs { flex: 1 1 0; display: flex; flex-direction: column; }
+  .pack-list { flex: 1 1 0; overflow-y: auto; margin-right: -10px; padding-right: 10px;
                scrollbar-width: thin; scrollbar-color: #4a5058 transparent; }
+  footer { margin-bottom: -8px; }
   button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 7px;
            padding: 6px 12px; cursor: pointer; white-space: nowrap; }
   button:hover:not(:disabled) { border-color: #4a5058; }
@@ -166,6 +172,9 @@ window.addEventListener("beforeunload", e => { if (busy) { e.preventDefault(); e
                   title: document.title, accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
                   header: $("title").textContent,
                   packList: (l => l && {height: l.clientHeight, scrollHeight: l.scrollHeight})($("pack-list")),
+                  page: {scrolls: document.body.scrollHeight > document.body.clientHeight + 1, height: innerHeight,
+                         footerBottom: Math.round(document.querySelector("footer").getBoundingClientRect().bottom),
+                         gameTop: Math.round($("app").getBoundingClientRect().top)},
                   headerAccent: [...$("title").querySelectorAll("span")].map(x => [x.textContent, getComputedStyle(x).color])});
   }
 })();
@@ -219,7 +228,16 @@ const locateBtn = (gid, label = "locate") =>
 // grow the window to fit everything (once drawn, and when the progress appears), never past the screen, never
 // shrinking it so it doesn't jump while the player works (REmix #428)
 function fit() {
-  const want = Math.min(document.documentElement.scrollHeight + (window.outerHeight - window.innerHeight) + 2,
+  // the pack list's least height: three rows and a half (the half saying there is more), or all of it when shorter
+  const list = $("pack-list");
+  let natural = document.body.scrollHeight;
+  if (list) {
+    const rows = [...list.children], third = rows[3];
+    const least = third ? third.offsetTop - list.offsetTop + third.offsetHeight / 2 : list.scrollHeight;
+    list.style.minHeight = Math.min(least, list.scrollHeight) + "px";
+    natural += list.scrollHeight - list.clientHeight;      // the height that shows every pack
+  }
+  const want = Math.min(natural + (window.outerHeight - window.innerHeight) + 2,
                         Math.floor(screen.availHeight * 0.92));
   if (want > window.outerHeight) try { window.resizeTo(window.outerWidth, want); } catch {}
 }
@@ -392,7 +410,7 @@ function start(title) {
   $("p-steps").innerHTML = ""; $("p-result").textContent = ""; $("p-result").className = "result";
   $("p-cancel").classList.add("hidden");
   render();
-  window.scrollTo({top: 0, behavior: "smooth"});
+  document.body.scrollTo({top: 0, behavior: "smooth"});
 }
 
 // a call that starts a run answers true; false: something else is running; an object: refused (no game)

@@ -229,8 +229,9 @@ def test_page_with_the_game_found(world):
 
 
 def test_a_long_pack_list_scrolls_in_its_own_box(world):
-    """Issue #42: past about six packs, the list scrolls inside a capped box, so Install and the rest stay in view;
-    two packs fit with no scroll bar."""
+    """Issue #42: the window is one column as tall as the window: the game at the top, the log and footer at the bottom,
+    the packs between. Twenty packs scroll inside their own box and the page doesn't scroll; two packs fit with no
+    scroll bar."""
     if not window.edge():
         pytest.skip("no Edge on this PC")
     from nsm_installer import engine
@@ -242,13 +243,18 @@ def test_a_long_pack_list_scrolls_in_its_own_box(world):
         w.edit(packs=[{"id": f"p{i}", "title": f"Pack {i}", "sourceGame": "src1", "order": i} for i in range(1, n + 1)])
         r = Running(w)
         try:
-            shown[n] = window.self_check(r.api, r.url, timeout=60)
+            shown[n] = window.self_check(r.api, r.url, timeout=60, size="1000,1100")
         finally:
             r.close()
         assert f"Pack {n}" in shown[n]["text"], shown[n]
     few, many = shown[2]["packList"], shown[20]["packList"]
     assert few["scrollHeight"] <= few["height"] + 1, few                  # fits: no scroll bar
-    assert 300 <= many["height"] <= 375 and many["scrollHeight"] > many["height"] * 2, many
+    assert many["height"] >= 150 and many["scrollHeight"] > many["height"] * 1.5, many
+    for n in (2, 20):
+        page = shown[n]["page"]
+        assert not page["scrolls"], page                                  # the window itself doesn't scroll
+        assert page["height"] - 40 <= page["footerBottom"] <= page["height"], page    # the footer at the bottom
+        assert page["gameTop"] < 120, page                                # the game at the top
 
 
 def test_build_data_calls(world, monkeypatch, tmp_path):
