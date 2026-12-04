@@ -458,3 +458,17 @@ def test_a_packaged_trace_keeps_the_products_files(tmp_path, monkeypatch, capfd)
     assert mine == sorted([str(pkg / "app" / "sheets" / "a.json"), str(pkg / "app" / "tools" / "step.py"),
                            str(tmp_path / "game" / "a.pak")]), mine
     assert got["listed"] == [str(pkg / "app" / "sheets")]
+
+
+def test_declared_reads_skip_python_and_git_caches(b):
+    """#35: a declared pattern over the product's tools (tools/**) doesn't match the __pycache__ a Python step writes
+    beside them, or .git: the build stays current after the step has run."""
+    w = b.w
+    b.set_steps([{"run": ["{python}", "fake/untraced.py", "{build}", "{source}"], "reads": ["fake/**"], "seconds": 5}])
+    b.build()
+    assert b.state()["current"] is True
+    write(w.product.root, {"fake/__pycache__/untraced.cpython-313.pyc": b"pyc", "fake/.git/HEAD": b"ref"})
+    assert b.state()["current"] is True, "caches beside the tools are not reads"
+    write(w.product.root, {"fake/helper.py": b"x = 1"})
+    st = b.state()
+    assert st["current"] is False and "fake/helper.py is new" in st["why"], "a real new file still is"
