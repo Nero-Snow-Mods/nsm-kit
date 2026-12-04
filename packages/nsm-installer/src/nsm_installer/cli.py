@@ -14,6 +14,7 @@ The window (issue #3) and a mod's dev scripts shell out to it.
     nsm-install delete-build pack1           # a unit's build and stamp (frees its space; the next install rebuilds)
     nsm-install delete-build all             # every build, the stamps and the steps' cache
     nsm-install move-data "D:/Games"         # the build data into D:/Games/<dataFolder>, remembered (issue #15)
+    nsm-install clear-cache                  # the steps' cache only (issue #25): the next build is slower, nothing else
     nsm-install remove-everything            # uninstall all --purge, then every build and the remembered settings:
                                              # the tool leaves nothing (the window's Remove everything)
     nsm-install reframework [--check] [zip]  # REFramework from the player's own download, never online
@@ -25,7 +26,7 @@ JSON object on stdout; messages go to stderr). install and uninstall take --game
 install and build take --events (progress as JSON lines on stdout, ending with {"event": "result", ...}) and
 --cancel-on-stdin (a line "cancel" on stdin, or stdin closing, cancels); install takes --link (built files hard
 linked), --allow-older and --no-build; uninstall takes --keep-changed and --purge; remove-everything takes
---force, --keep-changed and --dry-run; delete-build and remove-everything take --build.
+--force, --keep-changed and --dry-run; delete-build, clear-cache and remove-everything take --build.
 
 Exit codes (errors.py): 0 done; 1 failed (this run's writes taken back); 2 bad arguments or product file; 3 something
 needed is missing (the game, REFramework, a source game, a build, the core); 4 not installed; 5 files in the way
@@ -41,6 +42,7 @@ import threading
 import time
 
 from nsm_installer import engine, product as products, reframework as rf
+from nsm_installer.game import reframework_name
 from nsm_installer.meter import Meter
 from nsm_installer.errors import CANCELLED, FAILED, OK, USAGE, InstallError
 
@@ -77,7 +79,7 @@ def human_status(s):
           + ("; the game is running" if g["running"] else ""))
     if r := s.get("reframework"):
         print("REFramework: " + ("yes" if r["installed"] else "MISSING (" + ", ".join(r["missing"]) + ")")
-              + (f", built {r['build']['date']}" if r.get("build") and r["build"].get("date") else "")
+              + (f", {reframework_name(r['build'])}" if r.get("build") else "")
               + (" (too old)" if r["tooOld"] else ""))
     for u in s["units"]:
         line = f"  {u['unit']:<8} {u['title']}: "
@@ -146,6 +148,8 @@ def main(argv=None):
     db = sub.add_parser("delete-build", parents=[common], help="delete a unit's build (frees its space)")
     db.add_argument("unit", help="a unit with build steps, or all (every build, the stamps and the cache)")
     db.add_argument("--build", help="the build folder (default: the data folder's build)")
+    cc = sub.add_parser("clear-cache", parents=[common], help="delete the steps' cache (the next build is slower)")
+    cc.add_argument("--build", help="the build folder (default: the data folder's build); its cache is beside it")
     mv = sub.add_parser("move-data", parents=[common], help="move the build data to <folder>/<dataFolder>")
     mv.add_argument("folder", help="where the data folder goes (a folder named for the mod is made in it)")
     rm = sub.add_parser("remove-everything", parents=[common],
@@ -173,7 +177,7 @@ def main(argv=None):
     if getattr(a, "cancel_on_stdin", False):
         threading.Thread(target=watch_stdin, args=(cancel,), daemon=True).start()
     try:
-        prod = products.load(a.product)
+        prod = products.load(a.product, dev=getattr(a, "dev", False))
         if a.cmd == "validate":
             out = {"product": prod.id, "version": prod.version}
         elif a.cmd == "status":
@@ -199,6 +203,8 @@ def main(argv=None):
                                    purge=a.purge, dry_run=a.dry_run, dev=a.dev, log=say)
         elif a.cmd == "delete-build":
             out = {"deleted": engine.delete_build(prod, a.unit, game_dir=a.game_dir, build=a.build)}
+        elif a.cmd == "clear-cache":
+            out = {"cleared": engine.clear_cache(prod, game_dir=a.game_dir, build=a.build)}
         elif a.cmd == "move-data":
             out = {"moved": engine.move_data(prod, a.folder, game_dir=a.game_dir)}
         elif a.cmd == "remove-everything":
@@ -236,9 +242,9 @@ def main(argv=None):
     elif a.cmd == "reframework":
         r = out["reframework"]
         have = r.get("build") or r.get("installed") or {}
-        now = f"{have.get('tag') or '?'} built {have['date']}" if have.get("date") else "none"
+        now = reframework_name(have)
         got = r.get("found") or {}
-        offer = f"; found {got['path']} (built {got['build'].get('date')})" if got else ""
+        offer = f"; found {got['path']} ({reframework_name(got['build'])})" if got else ""
         print(f"REFramework: {now}{offer}: "
               + {"installed": "installed" if r["changed"] else "in place", "missing": "missing",
                  "older": "older than the download, an update is offered", "same": "the same as the download",
@@ -254,6 +260,9 @@ def main(argv=None):
         d = out["deleted"]
         print(f"deleted {'all build data' if d['unit'] == 'all' else f'the {d['unit']} build'}: "
               f"{d['bytes'] / (1 << 30):.1f} GB freed")
+    elif a.cmd == "clear-cache":
+        c = out["cleared"]
+        print(f"cleared the cache ({c['path']}): {c['bytes'] / (1 << 20):.0f} MB freed")
     elif a.cmd == "move-data":
         m = out["moved"]
         print(f"build data {'moved' if m['moved'] else 'now goes'} to {m['to']}"

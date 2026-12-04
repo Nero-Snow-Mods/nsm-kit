@@ -153,7 +153,7 @@
     "asset": {
      "type": "string",
      "pattern": "^[^/\\\\]+\\.zip$",
-     "description": "The release zip's name for this game (RE4.zip, DMC5.zip)."
+     "description": "The zip the player downloads: a stable release's per-game zip (RE4.zip, DMC5.zip), or a nightly's REFramework.zip (one for every game)."
     },
     "file": {
      "type": "string",
@@ -249,7 +249,12 @@
     },
     "measured": {
      "$ref": "#/$defs/path",
-     "description": "A JSON file beside the product file with what a reference build measured, per unit: {\"<unit>\": {\"seconds\": {\"<step name>\": s}, \"bytes\": n}} (`nsm-install build --record-times` writes it): the meter's weights and the free-space check (DESIGN #15)."
+     "description": "A JSON file beside the product file with what a reference build measured, per unit: {\"<unit>\": {\"seconds\": {\"<step name>\": s}, \"waits\": {\"<step name>\": [\"<earlier step name>\"]}, \"bytes\": n}} (`nsm-install build --record-times` writes it): the meter's weights, the free-space check, and which steps a first build may run side by side (DESIGN #15, #13)."
+    },
+    "jobs": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "How many of a unit's build steps may run at once (at most the PC's processors). A step waits for every earlier step it uses the files of (by the last build's records, or for a first build the measured waits, else every earlier step), and runs beside others only when it and they list `writes` that can't overlap. 1 (the default): one at a time."
     }
    }
   },
@@ -644,6 +649,10 @@
      "type": "boolean",
      "description": "false: a dev-only pack, left out of the player's installer (REmix DESIGN #94). Default true."
     },
+    "test": {
+     "type": "boolean",
+     "description": "Written by nsm-package only, never by hand: a dev pack shipped in a test package (--test-packs). Its steps run with NSM_TEST=1, so a step can build its dev-only rows too (#22)."
+    },
     "contents": {
      "type": "object",
      "additionalProperties": {
@@ -699,6 +708,10 @@
      "type": "number",
      "minimum": 0,
      "description": "Its expected time on a typical PC: its weight in the progress bar until this PC or the measured file has one."
+    },
+    "released": {
+     "type": "boolean",
+     "description": "false: a dev-only step (#18), run only by a dev checkout's --dev run and left out of the player's installer (in a test package's test packs it ships, as released). Default true."
     },
     "notes": {
      "type": "string"

@@ -40,6 +40,16 @@
   div.thumb { display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 11px;
               text-align: center; padding: 4px; }
   .packs .row { padding: 7px 0; }
+  /* issue #42: the window is one column as tall as the window. The top (header, game) stays at the top, the log and the
+     footer at the bottom, and the packs take the height between, their list scrolling in its own box. Only when that
+     list is at its least (about three rows, minHeight set by fit()) and still doesn't fit does the page scroll. */
+  body { height: 100vh; overflow-y: auto; display: flex; flex-direction: column; }
+  body > *, #app > * { flex: none; }
+  #app { flex: 1 0 auto; display: flex; flex-direction: column; min-height: 0; }
+  #app > .packs { flex: 1 1 0; display: flex; flex-direction: column; }
+  .pack-list { flex: 1 1 0; overflow-y: auto; margin-right: -10px; padding-right: 10px;
+               scrollbar-width: thin; scrollbar-color: #4a5058 transparent; }
+  footer { margin-bottom: -8px; }
   button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 7px;
            padding: 6px 12px; cursor: pointer; white-space: nowrap; }
   button:hover:not(:disabled) { border-color: #4a5058; }
@@ -161,6 +171,10 @@ window.addEventListener("beforeunload", e => { if (busy) { e.preventDefault(); e
                   placeholders: document.querySelectorAll("div.thumb").length, enabled: buttons,
                   title: document.title, accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
                   header: $("title").textContent,
+                  packList: (l => l && {height: l.clientHeight, scrollHeight: l.scrollHeight})($("pack-list")),
+                  page: {scrolls: document.body.scrollHeight > document.body.clientHeight + 1, height: innerHeight,
+                         footerBottom: Math.round(document.querySelector("footer").getBoundingClientRect().bottom),
+                         gameTop: Math.round($("app").getBoundingClientRect().top)},
                   headerAccent: [...$("title").querySelectorAll("span")].map(x => [x.textContent, getComputedStyle(x).color])});
   }
 })();
@@ -214,7 +228,16 @@ const locateBtn = (gid, label = "locate") =>
 // grow the window to fit everything (once drawn, and when the progress appears), never past the screen, never
 // shrinking it so it doesn't jump while the player works (REmix #428)
 function fit() {
-  const want = Math.min(document.documentElement.scrollHeight + (window.outerHeight - window.innerHeight) + 2,
+  // the pack list's least height: three rows and a half (the half saying there is more), or all of it when shorter
+  const list = $("pack-list");
+  let natural = document.body.scrollHeight;
+  if (list) {
+    const rows = [...list.children], third = rows[3];
+    const least = third ? third.offsetTop - list.offsetTop + third.offsetHeight / 2 : list.scrollHeight;
+    list.style.minHeight = Math.min(least, list.scrollHeight) + "px";
+    natural += list.scrollHeight - list.clientHeight;      // the height that shows every pack
+  }
+  const want = Math.min(natural + (window.outerHeight - window.innerHeight) + 2,
                         Math.floor(screen.availHeight * 0.92));
   if (want > window.outerHeight) try { window.resizeTo(window.outerWidth, want); } catch {}
 }
@@ -255,6 +278,7 @@ function render() {
   h += `</section>`;
   h += `<section class="packs"><h2>${te("packs.heading")}</h2>`;
   if (!packs.length) h += `<div class="note">${te("packs.none")}</div>`;
+  h += `<div class="pack-list" id="pack-list">`;
   for (const p of packs.filter(p => p.unknown)) {
     h += `<div class="row"><input type="checkbox" disabled>
       <div class="grow"><div class="name">${esc(p.title)}</div><div class="sub wrap">${te("pack.unknown")}</div></div>
@@ -283,6 +307,7 @@ function render() {
         title="${te("button.deleteBuildTip")}">${te("button.deleteBuild")}</button>` : ""}
     </div>`;
   }
+  h += `</div>`;
   const want = [...picked].filter(u => u !== core?.unit), n = want.length + (picked.has(core?.unit) ? 1 : 0);
   h += `<div class="actions" style="margin-top:14px">
       <button class="primary" onclick="install()" ${n && can && rf ? "" : "disabled"}>${n ? te("install.go", {n}) : te("install.pick")}</button>
@@ -296,6 +321,9 @@ function render() {
         ${bd.sameDrive ? "" : `<div class="sub warn wrap">${te("space.otherDrive", gv)}</div>`}</div>
         ${bd.movable ? `<button onclick="moveData()" ${can ? "" : "disabled"} title="${te("space.changeTip")}">${te("space.change")}</button>` : ""}
         ${bd.exists ? `<button onclick="api().open(${arg("folder:" + bd.path)})">${te("button.openFolder")}</button>` : ""}</div>
+      ${bd.cacheBytes ? `<div class="row"><div class="grow"><div class="name">${te("space.cache", {size: gb(bd.cacheBytes)})}</div>
+        <div class="sub wrap">${te("space.cacheSub")}</div></div>
+        <button class="danger" onclick="run('clear_cache')" ${can ? "" : "disabled"}>${te("space.clear")}</button></div>` : ""}
       <div class="row"><div class="grow"><div class="name">${te("remove.name")}</div>
         <div class="sub wrap">${confirming ? te("remove.sure", gv) + " " + te("remove.sureBuild", gv) : te("remove.sub", gv)}</div></div>
         ${confirming ? `<button onclick="confirming = false; render()">${te("remove.keep")}</button>
@@ -303,7 +331,9 @@ function render() {
         : `<button class="danger" onclick="confirming = true; render()" ${can ? "" : "disabled"}>${te("remove.name")}</button>`}</div>
     </section>`;
   }
+  const listTop = $("pack-list")?.scrollTop;      // a redraw keeps the list where the player scrolled it
   app.innerHTML = h;
+  if (listTop) $("pack-list").scrollTop = listTop;
   fit();
   watchGame();
 }
@@ -312,7 +342,9 @@ function render() {
 // browser, and the installer puts it in from the download made there (found in Downloads, or picked)
 function rfRow(rf, rfs, gv) {
   const r = rfr && rfr.ok ? rfr.reframework : null, got = r && r.found, b = rfs.build;
-  const build = b ? [b.tag, b.date && t("reframework.built", {date: b.date}), b.commit && b.commit.slice(0, 7)].filter(Boolean).join(", ")
+  // a release by its tag, any other build as a nightly with its date and commit: a nightly's own Tag: is stale (#27)
+  const build = b ? [b.release || t("reframework.nightly"), b.date && t("reframework.built", {date: b.date}),
+                     !b.release && b.commit && b.commit.slice(0, 7)].filter(Boolean).join(", ")
                   : t("reframework.versionUnknown");
   const v = {...gv, asset: rfs.asset, file: rfs.missing?.[0] || "dinput8.dll", build, min: rfs.minBuild};
   const info = `<span class="tip"><span class="i" tabindex="0">i</span><span class="pop"><div>${te("reframework.info", v)}</div></span></span>`;
@@ -383,7 +415,7 @@ function start(title) {
   $("p-steps").innerHTML = ""; $("p-result").textContent = ""; $("p-result").className = "result";
   $("p-cancel").classList.add("hidden");
   render();
-  window.scrollTo({top: 0, behavior: "smooth"});
+  document.body.scrollTo({top: 0, behavior: "smooth"});
 }
 
 // a call that starts a run answers true; false: something else is running; an object: refused (no game)
@@ -402,7 +434,7 @@ async function install() {
 let lastRun = null;     // what run() started last (onDone asks about REFramework again after its own run)
 async function run(what, a) {
   start(t({uninstall: "progress.uninstalling", reframework: "progress.reframework",
-           delete_build: "progress.deletingBuild"}[what] || "progress.working"));
+           delete_build: "progress.deletingBuild", clear_cache: "progress.clearingCache"}[what] || "progress.working"));
   lastRun = what;
   started(await (a === undefined ? api()[what]() : api()[what](a)));
 }

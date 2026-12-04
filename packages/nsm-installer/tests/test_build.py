@@ -1,10 +1,11 @@
 """The build-step runner (steps.py, DESIGN #15) with a fake recipe: built before the install, stale steps rerun, a
 changed list of steps, a failed or cancelled step, the meter, declared and reported reads, where a step may write,
 the build folder's drive and its free space. Moved from REmix's tools/check/install_cases/builds.py and progress.py
-(REmix main 8dc7f3cf), with REmix's names replaced by neutral ones; REmix's side-by-side, in-place and texture-cache
-cases are left out with what they test (DESIGN #15)."""
+(REmix main 8dc7f3cf), with REmix's names replaced by neutral ones; REmix's in-place and texture-cache cases are left
+out with what they test (DESIGN #15); side by side is its own case here (#13)."""
 import json
 import os
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -113,6 +114,183 @@ class Builds:
 @pytest.fixture
 def b(world, monkeypatch):
     return Builds(world, monkeypatch)
+
+
+ENV_STEP = """import os, sys
+from pathlib import Path
+d = Path(sys.argv[1]) / "natives/stm/_Demo/p1"
+d.mkdir(parents=True, exist_ok=True)
+(d / "env.user.2").write_text(os.environ.get("NSM_TEST", "-"), encoding="utf-8")
+"""
+
+
+def test_dev_only_steps_and_test_packs(b):
+    """#18: a step's `released: false` runs only in a --dev run (the product loaded with dev). #22: a test pack's steps
+    run with NSM_TEST=1, a released pack's never (not even when this process has it set)."""
+    w = b.w
+    write(w.mod, {"fake/env_step.py": ENV_STEP})
+    b.set_steps(b.steps + [{"run": ["{python}", "fake/env_step.py", "{build}"], "released": False}])
+    w.install(["base", "p1"])
+    assert b.ran() == ["one", "two", "three"] and not (b.d / "env.user.2").exists(), "a player's build: not run"
+    dev = products.load(w.mod, dev=True)
+    engine.build(dev, ["p1"], game_dir=w.game, build=w.build, sources=[f"p1={w.src1}"], dev=True)
+    assert (b.d / "env.user.2").read_text(encoding="utf-8") == "-", "a --dev run runs it; not a test pack"
+    doc = json.loads((w.mod / "nsm-product.json").read_text(encoding="utf-8"))
+    doc["packs"][0]["test"] = True
+    w.save(doc)
+    os.environ["NSM_TEST"] = "1"
+    try:
+        engine.build(products.load(w.mod, dev=True), ["p1"], game_dir=w.game, build=w.build,
+                     sources=[f"p1={w.src1}"], dev=True, full=True)
+        assert (b.d / "env.user.2").read_text(encoding="utf-8") == "1", "a test pack's steps get NSM_TEST"
+        doc["packs"][0].pop("test")
+        w.save(doc)
+        engine.build(products.load(w.mod, dev=True), ["p1"], game_dir=w.game, build=w.build,
+                     sources=[f"p1={w.src1}"], dev=True, full=True)
+        assert (b.d / "env.user.2").read_text(encoding="utf-8") == "-", "never passed on from outside"
+    finally:
+        del os.environ["NSM_TEST"]
+
+
+REUSE_STEP = """import os, sys
+from pathlib import Path
+from nsm_installer import stash
+out = Path(sys.argv[1]) / "natives/stm/_Demo/p1"
+out.mkdir(parents=True, exist_ok=True)
+sheet = Path(sys.argv[2]).read_text(encoding="utf-8")
+log = Path(os.environ["FAKE_STEP_LOG"])
+log.mkdir(exist_ok=True)
+for name in ("same", "changes"):
+    rel = f"natives/stm/_Demo/p1/{name}.user.2"
+    if name == "same" and stash.take(rel):          # its input never changes: the last build's file is the same
+        continue
+    (out / f"{name}.user.2").write_text(name + " " + sheet, encoding="utf-8")
+    (log / f"{len(list(log.iterdir())):04d}-made-{name}").write_text(f"made {name}", encoding="utf-8")
+left = os.environ.get("NSM_STASH")
+print("stash files left:", sum(1 for _ in Path(left).rglob("*") if _.is_file()) if left and Path(left).exists() else 0)
+"""
+
+
+def test_a_rerun_step_takes_back_its_unchanged_files(b):
+    """#23: a stale step's old files wait in its stash (NSM_STASH) instead of being deleted; a file it takes back is
+    the same file (not remade), counts as written, and is installed; the stash is gone after the step."""
+    w = b.w
+    write(w.mod, {"fake/reuse_step.py": REUSE_STEP})
+    b.set_steps([{"run": ["{python}", "fake/reuse_step.py", "{build}", "sheets/x.json"], "trace": True}])
+    w.install(["base", "p1"])
+    assert sorted(b.ran()) == ["made changes", "made same"]
+    same = b.d / "same.user.2"
+    first = os.stat(same)
+    b.sheet("x", '{"v": 2}')                # the step is stale: it reruns
+    w.install(["p1"])
+    assert b.ran() == ["made changes"], "the unchanged file was taken back, not made again"
+    again = os.stat(same)
+    assert (again.st_ino, again.st_mtime_ns) == (first.st_ino, first.st_mtime_ns), "the same file"
+    assert (b.d / "changes.user.2").read_text(encoding="utf-8") == 'changes {"v": 2}'
+    assert sorted(b.stamp()["steps"][0]["writes"]) == ["natives/stm/_Demo/p1/changes.user.2",
+                                                       "natives/stm/_Demo/p1/same.user.2"], "taken back = written"
+    assert (w.game / "natives/stm/_Demo/p1/same.user.2").is_file()
+    assert not (w.build.parent / "stash").exists(), "nothing left in the stash"
+    assert b.state()["current"], b.state()
+
+
+SIDE_STEP = """import json, os, sys, time
+from pathlib import Path
+name, to, sleep = sys.argv[1], sys.argv[2], float(sys.argv[3])
+build, log = Path(os.environ["NSM_BUILD"]), Path(os.environ["FAKE_STEP_LOG"])
+log.mkdir(exist_ok=True)
+t0 = time.time()
+if os.environ.get("FAKE_FAIL_ONCE") == name and not (log.parent / f"failed-{name}").exists():
+    (log.parent / f"failed-{name}").write_text("x", encoding="utf-8")
+    sys.exit(3)
+reads = json.loads(Path(f"sheets/{name}.json").read_text(encoding="utf-8"))     # the build files it reads
+got = ""
+for rel in reads:
+    print("@@nsm " + json.dumps({"read": [(build / rel).as_posix()]}), flush=True)
+    got += (build / rel).read_text(encoding="utf-8") if (build / rel).is_file() else "-"
+time.sleep(sleep)
+d = build / to
+d.mkdir(parents=True, exist_ok=True)
+(d / f"{name}.user.2").write_text(name + "(" + got + ")", encoding="utf-8")
+(log / f"{time.time_ns():020d}-{name}").write_text(json.dumps([name, t0, time.time()]), encoding="utf-8")
+"""
+
+
+def test_independent_steps_run_side_by_side(b):
+    """#13: with build.jobs, a step runs beside the others when the last build's records (or, for a first build, the
+    measured waits) say it uses none of their files and their writes can't overlap; it waits for the ones whose files
+    it uses. A step that failed beside another runs again on its own; one that turns out to use the files of a step it
+    ran beside runs again after it."""
+    w = b.w
+    if (os.cpu_count() or 1) < 2:
+        pytest.skip("one processor: steps run one at a time")
+    p1 = "natives/stm/_Demo/p1"
+    write(w.mod, {"fake/side_step.py": SIDE_STEP, "sheets/a.json": "[]", "sheets/b.json": "[]",
+                  "sheets/c.json": json.dumps([f"{p1}/a/a.user.2"]), "sheets/d.json": "[]"})
+
+    def side(name, sleep=1.5, writes=True):
+        return {"name": name, "run": ["{python}", "fake/side_step.py", name, f"{p1}/{name}", str(sleep)],
+                "trace": True,
+                **({"writes": [f"{p1}/{name}/**"]} if writes else {})}
+    b.set_steps([side("a"), side("b"), side("c", 0.2), side("d", 0.2, writes=False)])
+    doc = json.loads((w.mod / "nsm-product.json").read_text(encoding="utf-8"))
+    doc["build"].update(jobs=3, measured="measured.json")
+    w.save(doc)
+
+    def times():
+        out = {}
+        for x in b.ran():
+            name, t0, t1 = json.loads(x)
+            out.setdefault(name, []).append((t0, t1))
+        return out
+
+    def beside(t, x, y):
+        return t[x][-1][0] < t[y][-1][1] and t[y][-1][0] < t[x][-1][1]
+    b.build()
+    t = times()
+    assert not any(beside(t, x, y) for x, y in ("ab", "bc", "ac", "cd")), "a first build, nothing known: one at a time"
+    said = []
+    stamp = b.build(full=True, log=said.append)
+    t = times()
+    assert beside(t, "a", "b"), "the records say a and b use none of each other's files: side by side"
+    assert t["c"][0][0] >= t["a"][0][1], "c reads a's file: it waits for a"
+    assert not beside(t, "d", "b") and not beside(t, "d", "c"), "d names no writes: it runs alone"
+    assert (b.d / "c/c.user.2").read_text(encoding="utf-8") == "c(a())", "c read a's new file"
+    assert [r["writes"] for r in stamp["steps"]] == [[f"{p1}/{n}/{n}.user.2"] for n in "abcd"], \
+        "each changed file credited to the step whose writes name it"
+    assert sorted(stamp["ran"]) == [1, 2, 3, 4] and not any("again" in s for s in said)
+    part = steps.meter_part(b.ctx())
+    assert part["jobs"] == 3 and [s["after"] for s in part["steps"]] == [[], [], [1], []], \
+        "the meter plays out the same waits"
+    # the reference build's waits let a first build run side by side
+    engine.build(w.product, ["p1"], game_dir=w.game, build=w.build, sources=[f"p1={w.src1}"], full=True,
+                 record_times=True)
+    m = json.loads((w.mod / "measured.json").read_text(encoding="utf-8"))["p1"]
+    assert m["waits"] == {"a": [], "b": [], "c": ["a"], "d": []}, "c waits for a"
+    times()
+    shutil.rmtree(w.build.parent)
+    b.build()
+    t = times()
+    assert beside(t, "a", "b") and t["c"][0][0] >= t["a"][0][1], "a first build with measured waits"
+    # a step that fails beside another runs again on its own
+    os.environ["FAKE_FAIL_ONCE"] = "b"
+    try:
+        said = []
+        b.build(full=True, log=said.append)
+    finally:
+        del os.environ["FAKE_FAIL_ONCE"]
+    t = times()
+    assert len(t["b"]) == 1 and any("step 2 failed beside step(s) 1; running it again on its own" in s for s in said)
+    assert t["b"][0][0] >= t["a"][0][1], "on its own: after a"
+    # c now reads b's file, which its last record didn't: it ran beside b, so it runs again after it
+    b.sheet("c", json.dumps([f"{p1}/a/a.user.2", f"{p1}/b/b.user.2"]))
+    b.sheet("b", "[ ]")             # b is stale too, so b and c both rerun
+    said = []
+    stamp = b.build(log=said.append)
+    t = times()
+    assert len(t["c"]) == 2 and any("step 3 uses files of step 2, which it ran beside" in s for s in said), said
+    assert t["c"][1][0] >= t["b"][0][1] and (b.d / "c/c.user.2").read_text(encoding="utf-8") == "c(a()b())"
+    assert b.state()["current"], b.state()
 
 
 def test_builds(b):

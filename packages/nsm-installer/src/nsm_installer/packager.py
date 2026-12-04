@@ -113,12 +113,12 @@ def listed(root, pkg):
     return sorted(out)
 
 
-def step_paths(product, units):
+def step_paths(product, units, test_packs=()):
     """Repo-relative paths named in the shipped units' build steps (a program, a script after {python}, any argument
-    that is a path in the product's folder)."""
+    that is a path in the product's folder): a dev-only step's (#18) only in a test pack, which ships whole."""
     out = set()
     for u in units:
-        for s in u.steps:
+        for s in u.all_steps if u.id in test_packs else u.steps:
             for arg in s["run"]:
                 rel = arg.removeprefix("{product}/").replace("{unit}", u.id)
                 if "{" not in rel and (product.root / rel).is_file():
@@ -135,7 +135,7 @@ def _imports(text):
             yield node.module.split(".")[0]
 
 
-def used_only(root, pkg, files, product, units):
+def used_only(root, pkg, files, product, units, test_packs=()):
     """files less the scripts directly in an `onlyUsed` folder that no shipped unit's step runs and no shipped Python
     file imports (REmix's player_scripts: a dev pack's step stays out until it is released)."""
     folders = pkg["onlyUsed"]
@@ -149,7 +149,7 @@ def used_only(root, pkg, files, product, units):
     by_name = {}
     for rel in scripts:
         by_name.setdefault(Path(rel).stem, set()).add(rel)
-    todo = [rel for rel in files if rel.endswith(".py") and rel not in scripts] + sorted(step_paths(product, units)
+    todo = [rel for rel in files if rel.endswith(".py") and rel not in scripts] + sorted(step_paths(product, units, test_packs)
                                                                                         & scripts)
     keep = set()
     seen = set()
@@ -176,7 +176,7 @@ def select(product, pkg, test_packs=()):
     held = [rel for rel in every if in_house(rel, pkg)]
     files = [rel for rel in every if not in_house(rel, pkg) and not left_out(rel, pkg, dev)]
     shipped_units = [u for u in product.units() if u.id not in dev]
-    return used_only(root, pkg, files, product, shipped_units), dev, held
+    return used_only(root, pkg, files, product, shipped_units, test_packs), dev, held
 
 
 def held_back_read(root, files, held, private=strip.NOBODY):
@@ -202,14 +202,19 @@ def held_back_read(root, files, held, private=strip.NOBODY):
 
 
 def shipped_doc(product, dev, test_packs=()):
-    """The product file as the player's installer reads it: dev packs out, test packs as released, no package section."""
+    """The product file as the player's installer reads it: dev packs out, dev-only steps out (#18), test packs as
+    released and marked `test` (their steps get NSM_TEST, #22) with every step of theirs, no package section."""
     doc = json.loads(json.dumps(product.d))
     doc.pop("package", None)
     doc.pop("$schema", None)
     doc["packs"] = [p for p in doc.get("packs", []) if p["id"] not in dev]
-    for p in doc["packs"]:
-        if p["id"] in test_packs:
-            p["released"] = True
+    for u in [doc["core"], *doc["packs"]]:
+        test = u["id"] in test_packs
+        if test:
+            u["released"] = u["test"] = True
+        if "steps" in u:
+            u["steps"] = [{k: v for k, v in s.items() if k != "released"} for s in u["steps"]
+                          if test or s.get("released", True)]
     if not doc["packs"]:
         doc.pop("packs")
     return doc

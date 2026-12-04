@@ -20,11 +20,16 @@ nsm-window --check out.json                               # draw it in headless 
   browser, and the installer puts it in from the player's download.
 - **The core**, with a checkbox when `core.alone` is true; **packs**, each with its source game (Locate... when that
   isn't found, and then it can't be picked), what it holds (`contents`, labelled `text["contents.<kind>"]`), installed
-  / update ready / built.
+  / update ready / built. The window is one column as tall as the window (issue #42): the game at the
+  top, the log and footer at the bottom, and the packs taking the height between, their list scrolling in its own
+  box (a redraw keeps where the player scrolled it). Only when that list is at its least (three and a half rows) and
+  still doesn't fit does the window scroll. It opens sized to show every pack, up to 92% of the screen.
 - **Space**: the build folder and its drive's free space, Change... (`move-data`: a folder the player picks, the
   build data moved into `<it>\<dataFolder>`), and Remove everything (`remove-everything`: the whole mod uninstalled with
   its player data, then every build and the remembered settings: nothing is left, DESIGN #19). A pack built and not
-  installed has Delete build data (`delete-build <pack>`).
+  installed has Delete build data (`delete-build <pack>`). When the steps keep a cache (`NSM_CACHE`), a Build cache
+  row shows its size and Clear (`clear-cache`: only the cache; the next build is slower, nothing installed changes;
+  issue #25).
 - **Progress** of a run (`--events`), Cancel, and the log (Copy log).
 
 ## How it runs
@@ -36,9 +41,10 @@ happens, and 20 s after it stops asking (the window closed) a running install is
 Started again, it brings the open window to the front (`%TEMP%\nsm-<id>-window.json`).
 
 ## Packaged
-`packaged/sitecustomize.py` goes at the top of the embeddable Python package (issue #4), with `pythonw.exe` renamed to
-the mod's name and its files, `nsm-product.json` included, in `app/` beside it; the `._pth` puts `nsm_installer` on
-the path. It hands every start to `nsm_installer.launch`: no arguments, the window; a command, `nsm-install`;
-`run <script>`, a script of the mod's (relative to `app/`). REmix's traps for the packaged window (a first argument
+`packaged/sitecustomize.py` goes in the package's `files/lib/` (issue #4, DESIGN #20), with `pythonw.exe` renamed to
+the mod's name and its files, `nsm-product.json` included, in `files/app/`; the `._pth` beside the exe puts
+`files/lib/` on the path. It hands every start to `nsm_installer.launch`: no arguments, the window; a command,
+`nsm-install`; `run <script>`, a script of the mod's (relative to `files/app/`). Its `sys.path` is only the package's
+own folders, never the player's user site-packages (issue #39). REmix's traps for the packaged window (a first argument
 starting with `-` is Python's; the exe has no console; test it as a new player) are in REmix's
 `docs/wiki/remix/workflow/installer-window.md`.

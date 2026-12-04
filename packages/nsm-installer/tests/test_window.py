@@ -228,6 +228,35 @@ def test_page_with_the_game_found(world):
     assert "Delete build data" in shown["enabled"] and "Change..." in shown["enabled"], shown
 
 
+def test_a_long_pack_list_scrolls_in_its_own_box(world):
+    """Issue #42: the window is one column as tall as the window: the game at the top, the log and footer at the bottom,
+    the packs between. Twenty packs scroll inside their own box and the page doesn't scroll; two packs fit with no
+    scroll bar."""
+    if not window.edge():
+        pytest.skip("no Edge on this PC")
+    from nsm_installer import engine
+    w = world
+    w.reframework()
+    engine.locate(w.product, "tgt", w.game)
+    shown = {}
+    for n in (2, 20):
+        w.edit(packs=[{"id": f"p{i}", "title": f"Pack {i}", "sourceGame": "src1", "order": i} for i in range(1, n + 1)])
+        r = Running(w)
+        try:
+            shown[n] = window.self_check(r.api, r.url, timeout=60, size="1000,1100")
+        finally:
+            r.close()
+        assert f"Pack {n}" in shown[n]["text"], shown[n]
+    few, many = shown[2]["packList"], shown[20]["packList"]
+    assert few["scrollHeight"] <= few["height"] + 1, few                  # fits: no scroll bar
+    assert many["height"] >= 150 and many["scrollHeight"] > many["height"] * 1.5, many
+    for n in (2, 20):
+        page = shown[n]["page"]
+        assert not page["scrolls"], page                                  # the window itself doesn't scroll
+        assert page["height"] - 40 <= page["footerBottom"] <= page["height"], page    # the footer at the bottom
+        assert page["gameTop"] < 120, page                                # the game at the top
+
+
 def test_build_data_calls(world, monkeypatch, tmp_path):
     """Issue #15: Delete build data and Change... run delete-build and move-data (a unit of the product only, the
     folder picked here, never named by the page); Remove everything runs remove-everything, which leaves nothing."""
@@ -254,6 +283,13 @@ def test_build_data_calls(world, monkeypatch, tmp_path):
         assert r.call("delete_build", "p1") is True
         result = r.done()
         assert result["ok"] and result["deleted"]["unit"] == "p1", result
+        moved = tmp_path / "Moved" / "DemoMod"
+        (moved / "cache").mkdir(parents=True, exist_ok=True)
+        (moved / "cache" / "a.bin").write_bytes(b"c" * 10)        # the steps' cache: Clear (#25)
+        assert r.call("status")["build"]["cacheBytes"] == 10
+        assert r.call("clear_cache") is True
+        result = r.done()
+        assert result["ok"] and result["cleared"]["bytes"] == 10 and not (moved / "cache").exists(), result
         assert r.call("remove_everything") is True
         result = r.done()
         assert result["ok"] and result["left"] == [], result

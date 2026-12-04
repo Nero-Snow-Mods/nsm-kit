@@ -15,13 +15,14 @@ any part of a name, `?` one character, case-insensitive.
 | `dataFolder` | The mod's folder in `%LOCALAPPDATA%` (settings, remembered game folders, build data). Default: `id`. |
 | `games` | Every game the mod needs, by id: `name`, `exe` (relative to the game's folder, which counts only with it there), optional `steamAppId`, `epicAppName` and/or `epicLaunchExecutable` (the exe Epic's manifest launches), `storeUrl`, `folders` (DESIGN #14). |
 | `target` | The game the mod installs into. |
-| `reframework` | `asset` (the release zip: `RE4.zip`), `page`, `file` (default `dinput8.dll`), `minBuild` (a build date or null), `required` (files an install needs; default `[file]`). Leave it out for a mod without REFramework. |
+| `reframework` | `asset` (the zip the player downloads: a stable release's per-game `RE4.zip`, or a nightly's `REFramework.zip`), `page`, `file` (default `dinput8.dll`), `minBuild` (a build date or null), `required` (files an install needs; default `[file]`). Leave it out for a mod without REFramework. **Pinning a nightly** (#27): `asset` `REFramework.zip` (nightlies since the monolithic build ship one zip for every game), `page` that nightly's own release page (each nightly has its own tag, so Get REFramework opens exactly that build), `minBuild` its build date. The window and `status` show a build by its commit: a release as its tag (`v1.5.9.1, built 2025-03-05`), anything else as `Nightly build, built 2026-12-03, 898a284`, never by the DLL's own `Tag:`, which is the last release before it. |
 | `core` | `id`, `title`, `files`, `alone` (offered on its own: the window reads it). Every pack needs the core; uninstalling it takes every pack. |
 | `packs` | Each `id`, `title`, `sourceGame` (must be found to install it), `order` (load order), `released` (false = dev-only, left out of players' installers), `contents` (for the window), `files`. |
 | `packFiles` | The `files` of a pack that lists none; `{unit}` is the pack's id. |
 | `files` items | Shipped: `{"from": "<folder beside the product file>", "to": "<folder in the game>", "include": [patterns]}`; `"ifAbsent": true` for a third-party piece other mods also ship (reframework-d2d): installed only where nothing is at its path, a copy already there is left alone and isn't ours, and once another mod changes ours it is theirs (no conflict, kept on uninstall; status lists it as `leftAlone`). Built: `{"built": "<root in the build folder>"}`, installed at the same path in the game; with `"include": [patterns]` (relative to the root, `{unit}` filled in) the unit owns only the matching files there, so packs can build into one shared game folder by file name (`{"built": "natives/x64/sound/wwise", "include": ["chassis_{unit}_*"]}`). Units' built roots may not overlap, except the same root with `include` in each. |
 | `build.ignore` | Build files no unit installs on purpose; any other file outside every unit refuses an install. |
-| `build.measured` | A JSON file beside the product file with a reference build's step times and unit sizes (`nsm-install build --full --record-times` writes it): the bar's weights and the free-space check. |
+| `build.measured` | A JSON file beside the product file with a reference build's step times and unit sizes (`nsm-install build --full --record-times` writes it): the bar's weights, the free-space check, and which steps a first build may run side by side. |
+| `build.jobs` | How many of a unit's build steps may run at once (default 1); see [build-steps.md](build-steps.md#side-by-side) (#13). |
 | `ownFolders` | Folders only this mod writes in; emptied ones are removed on uninstall, up to these. |
 | `index` | `{"path": ...}`: a file the installer writes from what is installed (`packs` in order, `titles`, `product`, `version`, `dev`), for the mod's scripts. |
 | `playerData` | What the mod writes while playing: folders, files or patterns (a file in a folder a unit installs into); kept on uninstall unless `--purge` with the whole mod, which also removes the folders a purged file leaves empty inside `ownFolders`. |
@@ -44,6 +45,7 @@ nsm-install build [units...] [--full] [--record-times] [--events] [--cancel-on-s
 nsm-install uninstall <units|all> [--keep-changed] [--force] [--purge] [--dry-run]
 nsm-install delete-build <unit|all>        # a unit's build and stamp; all: every build, the stamps and the cache
 nsm-install move-data <folder>             # the build data into <folder>\<dataFolder>, remembered
+nsm-install clear-cache                    # the steps' cache only (NSM_CACHE): the next build is slower
 nsm-install remove-everything [--keep-changed] [--force] [--dry-run]   # uninstall all --purge, then all build data
 nsm-install reframework [zip] [--check]
 nsm-install locate <game> <folder> | --forget

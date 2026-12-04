@@ -50,6 +50,7 @@ from nsm_installer.window import dialogs
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 CLOSE_AFTER = 20        # seconds without the page asking: the window was closed
+SIZE = "1000,920"      # the window opened at this size (it grows to fit, never past the screen); the check draws at it too
 FIRST_ASK = 120         # seconds for the window to open and ask at all, else the program ends
 # Nero Snow Mods' name in every mod's window (DESIGN #8); its GitHub page's link comes later (issue #3)
 ORG = {"name": "Nero Snow Mods", "url": None}
@@ -105,7 +106,7 @@ def fill(text, **values):
 class Api:
     """What the page calls (POST /api/<name>, only the names in CALLS); what happens comes back through _events."""
     CALLS = {"env", "status", "locate", "art", "busy", "install", "uninstall", "reframework_check", "reframework_pick",
-             "reframework", "remove_everything", "delete_build", "move_data", "cancel", "get_log", "open", "report"}
+             "reframework", "remove_everything", "delete_build", "clear_cache", "move_data", "cancel", "get_log", "open", "report"}
 
     def __init__(self, product_path, dev=False):
         self.product_path = str(Path(product_path).resolve())
@@ -113,7 +114,7 @@ class Api:
         self.product = None
         self.error = None
         try:
-            self.product = products.load(self.product_path)
+            self.product = products.load(self.product_path, dev=dev)
         except InstallError as e:           # the page says so; the window still opens
             self.error = e.message
         self.text = {**default_text(), **((self.product.d.get("text") or {}) if self.product else {})}
@@ -262,6 +263,10 @@ class Api:
         if self.product is None or self.product.unit(str(unit)) is None:
             return {"ok": False, "code": 2, "error": f"{unit!r} is not a unit of {self.name}"}
         return self._no_game() or self._start(["delete-build", str(unit), "--json"])
+
+    def clear_cache(self):
+        """Clear: the steps' cache only (`clear-cache`, issue #25); the next build is slower, nothing else changes."""
+        return self._no_game() or self._start(["clear-cache", "--json"])
 
     def move_data(self):
         """The build data's Change...: a folder the player picks, the data moved into <it>/<dataFolder> (`move-data`,
@@ -488,7 +493,7 @@ def open_window(url):
     """Our page in an Edge app window, or the default browser without Edge."""
     browser = edge()
     if browser:
-        subprocess.Popen([browser, f"--app={url}", "--window-size=1000,920", "--no-first-run",
+        subprocess.Popen([browser, f"--app={url}", f"--window-size={SIZE}", "--no-first-run",
                           "--no-default-browser-check"], creationflags=NO_WINDOW)
     else:
         webbrowser.open(url)
@@ -524,7 +529,7 @@ def watch(api, server, started):
             return
 
 
-def self_check(api, url, timeout=90):
+def self_check(api, url, timeout=90, size=SIZE):
     """The page drawn by Edge with no window (headless, its own empty profile) reports what it shows (report): the
     window itself tested, not only the command line (REmix #428). Returns {"seconds", "edge", ...what the page
     reported}; {"edge": None} without Edge on this PC."""
@@ -534,7 +539,8 @@ def self_check(api, url, timeout=90):
         # Edge's helper processes can hold the profile a while after it is killed (CI, 2026-12-03): leave the rest
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
             proc = subprocess.Popen([browser, "--headless=new", "--disable-gpu", "--no-first-run",
-                                     f"--user-data-dir={profile}", url + "&check=1"], stdout=subprocess.DEVNULL,
+                                     f"--window-size={size}", f"--user-data-dir={profile}", url + "&check=1"],
+                                    stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
             api.drawn.wait(timeout)
             shown = api.shown or {"text": f"(the page didn't draw in {timeout} s)"}

@@ -125,6 +125,30 @@ def test_a_test_package_takes_its_dev_packs_whole(mod):
     assert [x["released"] for x in doc["packs"] if x["id"] == "p2"] == [True]
 
 
+def test_dev_only_steps_and_test_packs_in_the_shipped_product_file(mod):
+    """#18: a step's `released: false` is left out of the player's product file and its script doesn't ship (onlyUsed),
+    unless a test package names its pack, which ships whole. #22: a test pack is marked `test` (its steps get
+    NSM_TEST)."""
+    def dev_step(doc):
+        doc["packs"][0]["steps"].append({"run": ["{python}", "tools/build/unused.py"], "released": False})
+    p, pkg = load(mod, dev_step)
+    assert len(p.unit("p1").steps) == 1 and len(p.unit("p1").all_steps) == 2
+    assert len(products.load(mod / "nsm-product.json", dev=True).unit("p1").steps) == 2, "a --dev run has it"
+    files, dev, _ = packager.select(p, pkg)
+    assert "tools/build/unused.py" not in files
+    doc = packager.shipped_doc(p, dev)
+    p1 = next(x for x in doc["packs"] if x["id"] == "p1")
+    assert len(p1["steps"]) == 1 and "test" not in p1 and products.check(doc) == []
+    files, dev, _ = packager.select(p, pkg, test_packs=["p1", "p2"])
+    assert {"tools/build/unused.py", "tools/build/step_b.py"} <= set(files)
+    doc = packager.shipped_doc(p, dev, ["p1", "p2"])
+    p1, p2 = (next(x for x in doc["packs"] if x["id"] == i) for i in ("p1", "p2"))
+    assert len(p1["steps"]) == 2 and not any("released" in s for s in p1["steps"]), "a test pack's steps, released"
+    assert p1["test"] is True and p2["test"] is True and p2["released"] is True and products.check(doc) == []
+    shipped = products.Product(doc, mod)
+    assert shipped.unit("p1").test and len(shipped.unit("p1").steps) == 2
+
+
 def test_shipped_product_file(mod):
     p, pkg = load(mod)
     doc = packager.shipped_doc(p, ["p2"])

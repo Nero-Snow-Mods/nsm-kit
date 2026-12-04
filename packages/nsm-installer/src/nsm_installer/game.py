@@ -28,6 +28,10 @@ class Game:
     def record_path(self, unit):
         return self.records / f"{unit}.json"
 
+    def at(self, *rel):
+        """A path in the game in Windows' extended form, for a file operation (#34: long paths off)."""
+        return F.long(self.root.joinpath(*rel))
+
     def backup_path(self, unit, rel):
         return self.root / self.product.backups / unit / rel
 
@@ -94,7 +98,7 @@ class Game:
         unit = self.product.unit(record.get("unit"))
         build = Path(record["from"]["build"]) if record.get("linked") and record.get("from", {}).get("build") else None
         for f in record["files"]:
-            path = self.root / f["path"]
+            path = self.at(f["path"])
             st = F.file_stat(path)
             if st is None:
                 missing.append(f["path"])
@@ -140,8 +144,27 @@ class Game:
         return F.read_json(self.root / self.product.index) if self.product.index else None
 
 
+# REFramework's releases by their commit (github.com/praydog/REFramework/tags, 2026-12-04; #27). A build's own `Tag:`
+# is the last tag its tree knew, not what it is: a nightly says v1.5.9.1, and v1.5.9.1's own build says v1.5.9 (it
+# was built before the tag). So a build is a release only when its commit is the release's; any other is a nightly.
+# A release made after this list shows as a nightly (its date and commit), never as a wrong tag: add it here.
+RELEASES = {
+    "5bae4701396248a776c1de19f5be9552022295d5": "v1.5.9.1",
+    "702e9733349645db378ebf5892487a0a9ac89a9b": "v1.5.9",
+    "470fe85d2946c2e1ebf0c4b653e244cf6675ec79": "v1.5.8",
+    "d4777c5e6fdcc35066dccf192c1a37f79aa26428": "v1.5.7",
+    "7bd947df30988398e3ce2e3429ca5518b7eeb9e1": "v1.5.6",
+    "d83a779fb9a93a18235df7fc972e86b5f1e93fa5": "v1.5.5",
+    "41f927bb3841bd9d1143ced79c81e0a888eb620c": "v1.5.4",
+    "1ed9f31177926139e7fc19e8b851c3fb85c34658": "v1.5.3",
+    "9f479eae9c017763d9e33822fa323644576b5dfa": "v1.5.2",
+    "8bca45890f3f27942c1eda3bfc9bce0b023e1d79": "v1.5.1",
+}
+
+
 def reframework_build_of(data):
-    """REFramework's build from a dinput8.dll's bytes: {"tag", "commit", "branch", "date" (YYYY-MM-DD), "time"}, or None.
+    """REFramework's build from a dinput8.dll's bytes: {"tag", "commit", "branch", "date" (YYYY-MM-DD), "time",
+    "release" (the release it is, by its commit: RELEASES; None for a nightly)}, or None.
     The DLL has no version resource; its startup log lines are format strings, each value a NUL-ended string just
     before its own ("v1.5.9.1\\0...Tag: {}") (REmix DESIGN #126)."""
     def before(label):
@@ -159,7 +182,21 @@ def reframework_build_of(data):
     date = before(b"Build date: {}")            # DD.MM.YYYY
     if date and re.fullmatch(r"\d\d\.\d\d\.\d{4}", date):
         out["date"] = f"{date[6:]}-{date[3:5]}-{date[:2]}"
-    return out if out.get("date") or out.get("tag") else None
+    if not (out.get("date") or out.get("tag")):
+        return None
+    out["release"] = RELEASES.get((out.get("commit") or "").lower())
+    return out
+
+
+def reframework_name(build):
+    """How a build is shown (#27): a release as its tag and date ("v1.5.9.1, built 2025-03-05"), any other as a nightly
+    with its date and short commit ("nightly, built 2026-12-03, 898a284"), never by its stale `Tag:`."""
+    if not build:
+        return "none"
+    head = build.get("release") or "nightly"
+    parts = [head, build.get("date") and f"built {build['date']}",
+             None if build.get("release") else (build.get("commit") or "")[:7]]
+    return ", ".join(p for p in parts if p)
 
 
 class Lock:

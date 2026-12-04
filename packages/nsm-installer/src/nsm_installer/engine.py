@@ -121,11 +121,11 @@ def unowned(product, build):
 def _restore(game, unit, rel):
     """Put back the safety copy of a file a unit replaced (DESIGN #13). True when it did. A never-loose file is never
     put back, and nothing is put back over a file that is there."""
-    backup = game.backup_path(unit, rel)
-    if not backup.is_file() or game.product.never_loose_why(rel) or (game.root / rel).exists():
+    backup, dest = F.long(game.backup_path(unit, rel)), game.at(rel)
+    if not backup.is_file() or game.product.never_loose_why(rel) or dest.exists():
         return False
-    (game.root / rel).parent.mkdir(parents=True, exist_ok=True)
-    os.replace(backup, game.root / rel)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(backup, dest)
     F.prune_empty_parents(game.root, [f"{game.product.backups}/{unit}/{rel}"], [game.product.backups])
     return True
 
@@ -177,15 +177,15 @@ def _install_unit(game, unit, plan, origin, log, link, meter, cancel, old, dev):
     if old:     # files the unit no longer has: removed (their safety copies put back), then emptied folders
         gone = [e["path"] for e in old["files"] if e["path"] not in sources and e["path"] not in plan.get("leftAlone", [])]
         for rel in gone:
-            (game.root / rel).unlink(missing_ok=True)
+            game.at(rel).unlink(missing_ok=True)
             _restore(game, unit.id, rel)
         F.remove_empty_dirs(game.root, old.get("dirs", []))
         F.prune_empty_parents(game.root, gone, product.own_folders)
     parents = {p for rel in planned for p in F.parents(rel)}
     parents |= set(F.parents(f"{product.records}/x"))      # the records' folder, which the record below makes
     parents |= {p for rel in plan["foreign"] for p in F.parents(f"{product.backups}/{unit.id}/{rel}")}
-    dirs = sorted({p for p in parents if not (game.root / p).exists()} |
-                  {d for d in (old or {}).get("dirs", []) if (game.root / d).is_dir()},
+    dirs = sorted({p for p in parents if not game.at(p).exists()} |
+                  {d for d in (old or {}).get("dirs", []) if game.at(d).is_dir()},
                   key=lambda d: (len(Path(d).parts), d))
     record = {"format": RECORD_FORMAT, "writtenBy": f"nsm-installer {__version__}", "product": product.id,
               "productVersion": product.version, "unit": unit.id, "kind": unit.kind, "title": unit.title,
@@ -202,7 +202,7 @@ def _install_unit(game, unit, plan, origin, log, link, meter, cancel, old, dev):
 
     def put(entry):
         """One file copied (or linked) and hashed into its record entry; on a worker thread."""
-        dest, (src, built) = game.root / entry["path"], sources[entry["path"]]
+        dest, (src, built) = game.at(entry["path"]), sources[entry["path"]]
         dest.parent.mkdir(parents=True, exist_ok=True)
         entry["source"] = F.stat_key(src)       # before the copy: a source changed during it is copied next time
         if link and built:
@@ -214,14 +214,14 @@ def _install_unit(game, unit, plan, origin, log, link, meter, cancel, old, dev):
 
     try:
         for rel in plan["foreign"]:             # safety copies of what is in the way, before anything is written
-            backup = game.backup_path(unit.id, rel)
+            backup = F.long(game.backup_path(unit.id, rel))
             backup.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(game.root / rel, backup)
+            os.replace(game.at(rel), backup)
         with ThreadPoolExecutor(INSTALL_THREADS) as pool:
             jobs = []
             for entry in record["files"]:
                 if entry["path"] not in kept:
-                    written.append(game.root / entry["path"])
+                    written.append(game.at(entry["path"]))
                     jobs.append((entry, pool.submit(put, entry)))
             try:
                 for entry, job in jobs:
@@ -245,7 +245,7 @@ def _install_unit(game, unit, plan, origin, log, link, meter, cancel, old, dev):
         record.update(buildId=digest.hexdigest()[:16], linked=linked, state="installed")
         F.write_json(game.record_path(unit.id), record)
     except BaseException:
-        _take_out(game, unit.id, record, written + [game.root / rel for rel in kept])
+        _take_out(game, unit.id, record, written + [game.at(rel) for rel in kept])
         raise
     return record, {"files": len(written), "bytes": wrote, "kept": len(kept)}
 
@@ -383,12 +383,12 @@ def _build_and_install(product, game, build, todo, builds, ctxs, present, found,
         changed = check["changed"]
         # ifAbsent files (#28): another copy there (anyone's, or one of ours another mod has changed since) stays
         left = sorted(rel for rel in srcs if unit.if_absent(rel) and (rel in check["handedOver"] or (
-            rel not in mine and (rel in claimed or (game.root / rel).exists()))))
+            rel not in mine and (rel in claimed or game.at(rel).exists()))))
         if left:
             srcs = {rel: s for rel, s in srcs.items() if rel not in left}
             log(f"{unit.id}: {len(left)} files already in the game, left alone (e.g. {left[0]})")
         theirs = [rel for rel in srcs if rel in claimed]
-        foreign = [rel for rel in srcs if rel not in mine and rel not in claimed and (game.root / rel).exists()]
+        foreign = [rel for rel in srcs if rel not in mine and rel not in claimed and game.at(rel).exists()]
         if theirs:
             conflicts[unit.id] = {"ownedByOther": theirs}
         elif (changed or foreign) and not force:
@@ -558,16 +558,16 @@ def _uninstall_unit(game, unit, record, keep, others):
     product = game.product
     removed = []
     for f in record["files"]:
-        path = game.root / f["path"]
+        path = game.at(f["path"])
         if f["path"] in keep or not path.is_file():
             continue
         path.unlink()
         removed.append(f["path"])
     restored = [rel for rel in record.get("restore", []) if _restore(game, unit, rel)]
-    left_copies = [rel for rel in record.get("restore", []) if game.backup_path(unit, rel).is_file()]
+    left_copies = [rel for rel in record.get("restore", []) if F.long(game.backup_path(unit, rel)).is_file()]
     dirs = F.remove_empty_dirs(game.root, record.get("dirs", []))
     dirs += F.prune_empty_parents(game.root, removed, product.own_folders)
-    left = [d for d in record.get("dirs", []) if (game.root / d).is_dir()]
+    left = [d for d in record.get("dirs", []) if game.at(d).is_dir()]
     for other, m in (others or {}).items():
         new = sorted(set(m.get("dirs", [])) | set(left), key=lambda d: (len(Path(d).parts), d))
         if left and new != m.get("dirs", []):
@@ -627,13 +627,13 @@ def uninstall(product, units, *, game_dir=None, force=False, keep_changed=False,
             log(f"{uid}: removing {len(present[uid]['files'])} files" + (f", keeping {len(keep)} changed" if keep else ""))
             done.add(uid)
             r = _uninstall_unit(game, uid, present[uid], keep, {u: m for u, m in present.items() if u not in done})
-            made |= {d for d in present[uid].get("dirs", []) if (game.root / d).is_dir()}
+            made |= {d for d in present[uid].get("dirs", []) if game.at(d).is_dir()}
             next(x for x in report["units"] if x["unit"] == uid).update(r)
         if game.record(core):
             report["index"] = game.write_index(dev)
         else:
             if product.index:
-                (game.root / product.index).unlink(missing_ok=True)
+                game.at(product.index).unlink(missing_ok=True)
                 F.prune_empty_parents(game.root, [product.index], product.own_folders)
             if purge:
                 report["purged"] = _purge(game, product.player_data)
@@ -648,19 +648,19 @@ def _purge(game, folders):
     is installed. The folders a file sat in go too while empty, inside the product's ownFolders."""
     gone = []
     for rel in folders:
-        d = game.root / rel
+        d = game.at(rel)
         pattern = any(c in rel for c in "*?")
         if pattern or d.is_file():
             files = game.found(rel) if pattern else [rel]
             for f in files:
-                (game.root / f).unlink()
+                game.at(f).unlink()
                 gone.append(f)
             F.prune_empty_parents(game.root, files, game.product.own_folders)
             continue
         for f in sorted(d.rglob("*"), key=lambda p: -len(p.parts)) if d.is_dir() else ():
             if f.is_file():
                 f.unlink()
-                gone.append(f.relative_to(game.root).as_posix())
+                gone.append(f.relative_to(game.at()).as_posix())
             elif f.is_dir() and not any(f.iterdir()):
                 f.rmdir()
     return gone
@@ -758,6 +758,20 @@ def delete_build(product, unit, *, game_dir=None, build=None):
     if unit == "all" and _prune(folder, ours):
         removed.append(str(folder))
     return {"unit": unit, "bytes": gone, "path": str(build), "removed": removed}
+
+
+def clear_cache(product, *, game_dir=None, build=None):
+    """Delete the steps' cache (NSM_CACHE, `cache` beside the build; issue #25): it only speeds up the next build, so
+    nothing installed or built needs it. Refused while a build or install uses the data folder (exit 6). Needs no
+    game."""
+    target = games.find(product, product.target, game_dir)
+    build, folder, _ = _data_of(product, build, target["path"] if target["found"] else None)
+    cache = build.parent / "cache"
+    gone = 0
+    with steps.build_lock(product, build):
+        if cache.exists():
+            gone = _rmtree(cache)
+    return {"bytes": gone, "path": str(cache)}
 
 
 def move_data(product, dest, *, game_dir=None):
@@ -878,7 +892,8 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
            "build": {"path": str(build), "exists": build.is_dir(), "drive": drive(build),
                      "freeBytes": free_bytes(build),
                      "sameDrive": bool(result["found"]) and drive(build) == drive(result["path"]),
-                     "movable": movable, "chosen": bool(games.settings(product).get("dataFolder"))},
+                     "movable": movable, "chosen": bool(games.settings(product).get("dataFolder")),
+                     "cacheBytes": _size(build.parent / "cache")},       # the steps' cache (#25): 0 when none
            "core": {"id": product.core.id, "alone": product.core.d.get("alone", True)},
            "units": [], "problems": []}
     game = Game(result["path"], product) if result["found"] else None
@@ -956,7 +971,7 @@ def _unit_status(game, u, m, quick, problems):
         unit = game.product.unit(u["unit"])
         mine = {f["path"] for f in m["files"]}
         left = sorted(check["handedOver"] + [rel for rel in (unit.files(None) if unit else {}) if unit.if_absent(rel)
-                                             and rel not in mine and (game.root / rel).exists()])
+                                             and rel not in mine and game.at(rel).exists()])
         if left:
             u["leftAlone"] = left           # ifAbsent files another copy of is in the game (#28)
         if not u["complete"]:

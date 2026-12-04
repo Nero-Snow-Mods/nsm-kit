@@ -25,17 +25,34 @@ reruns only the stale ones. A step can be in any language: a Python script, a .N
 | `trace` | A Python step (`{python} <script.py> ...`) run under `nsm_installer.trace`, which reports every file it opens (REmix's step tracer). |
 | `writes` | Patterns in the build folder it may write. Default: its unit's built folders (a shared root's matching files only). A file written anywhere else fails the step. |
 | `seconds` | Its expected time on a typical PC, the bar's weight until this PC or the measured file has one. |
+| `released` | `false`: a dev-only step (#18). It runs only in a dev checkout's `--dev` run (`nsm-install ... --dev`, `nsm-window --dev`); a player's installer leaves it out of its product file, and `onlyUsed` doesn't ship its script. In a test package's test packs it ships and runs, as the pack does. A mod keeps it in step with its own data (REmix: its sheets' `released` cells, in its preflight). Default true. |
 
 Placeholders: `{python}` (the installer's Python), `{product}`, `{build}`, `{target}`, `{source}` (a pack's source
 game only), `{unit}`. A step also gets `NSM_PROGRESS=1`, `NSM_BUILD`, `NSM_UNIT`, `NSM_TARGET`, `NSM_SOURCE`,
 `NSM_PRODUCT_ROOT` (the product file's folder) and `NSM_CACHE` (a folder beside the build for its own cache, kept
-between builds) in its environment; its stdin is
+between builds) in its environment, and `NSM_TEST=1` when its pack is a test pack (shipped by
+`nsm-package --test-packs`, so a step can build the pack's dev-only rows too, as REmix's `test_packs.json` did; #22);
+and `NSM_STASH`: when a stale step reruns, the files it wrote last time wait there instead of
+being deleted, and the step may move any back into the build unchanged when it knows it would come out the same (its
+own ledger of inputs and code; `nsm_installer.stash.take(rel)` in Python, a rename elsewhere). A file moved back counts
+as written; whatever is left there is deleted when the step ends (#23, REmix's stash and `memo.reuse`). Its stdin is
 closed. Exit 0 is success; anything else fails the build, and the last lines of its output are shown.
 
 A step is **stale**, and reruns, when it is new or changed in the list, didn't finish, a file it read changed or is
 gone, a file its `reads` patterns match is new, or a file it wrote is missing from the build; so is every later step
 that reads, lists or writes a file a stale step writes. What a step wrote is what changed in the build folder while it
 ran, so nothing has to declare it.
+
+### Side by side
+
+With `"build": {"jobs": n}` in the product file (#13; at most the PC's processors), up to n of a unit's steps run at
+once. A step waits for every earlier step whose files it reads, lists or writes, or that reads or lists its files, by
+both steps' records in the last build's stamp; for a first build by the `waits` the reference build measured (below);
+with neither, for every earlier step, as one at a time does. It runs beside others only when it and each of them list
+`writes` patterns that can't name the same file, so every file that changes while they run is known to be one step's
+(a step with no `writes` runs alone). A step that failed beside another runs again on its own before the build fails;
+one whose new record says it uses the files of a step it ran beside runs again after it. Each step's stash is its own
+(`stash\<unit>\<n>`). The default, 1, runs the steps one at a time in their order.
 
 ## The `@@nsm` protocol
 
@@ -98,5 +115,6 @@ so nothing is left (DESIGN #19).
 on a reference PC writes each step's time and each unit's size into the product's `build.measured` file:
 
 ```json
-{"sora": {"seconds": {"select screen": 38.2, "convert_look.py": 12.0}, "bytes": 925246266}}
+{"sora": {"seconds": {"select screen": 38.2, "convert_look.py": 12.0},
+          "waits": {"select screen": [], "convert_look.py": ["select screen"]}, "bytes": 925246266}}
 ```
