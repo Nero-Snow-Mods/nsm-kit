@@ -211,3 +211,28 @@ def test_lock_names_what_holds_it(tmp_path, world):
     hold(tmp_path)
     e = expect(BUSY, Lock(tmp_path, world.product, steps.BUILD_LOCK, busy="busy here", stale=None).__enter__)
     assert e.message.startswith("busy here (demo")
+
+
+def test_clear_cache(world):
+    """Issue #25: clear-cache deletes only the steps' cache (NSM_CACHE, beside the build); status gives its size (the
+    window's Build cache row shows only when there is one). Refused while a build holds the data folder; needs no game,
+    and an installed pack built from the build doesn't stop it (nothing installed comes from the cache)."""
+    w = world
+    w.reframework()
+    d = local_build(w)
+    install(w)
+    st = engine.status(w.product, game_dir=w.game)
+    assert st["build"]["cacheBytes"] == 50, st["build"]
+    hold(d)
+    before = tree(w.tmp)
+    expect(BUSY, engine.clear_cache, w.product, game_dir=w.game)
+    assert tree(w.tmp) == before
+    (d / steps.BUILD_LOCK).unlink()
+    built = snapshot(d / "build")
+    out = engine.clear_cache(w.product, game_dir=w.game)
+    assert out == {"bytes": 50, "path": str(d / "cache")} and not (d / "cache").exists()
+    assert snapshot(d / "build") == built and (d / "stamps/p1.json").is_file(), "the build and stamps stay"
+    assert engine.status(w.product, game_dir=w.game)["build"]["cacheBytes"] == 0
+    assert engine.clear_cache(w.product, game_dir=w.tmp / "NoGame")["bytes"] == 0, "no game, no cache: fine"
+    p = run(w, "clear-cache", "--game-dir", str(w.game))
+    assert p.returncode == OK and "cleared the cache" in p.stdout, p.stdout + p.stderr

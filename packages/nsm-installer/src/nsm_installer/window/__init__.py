@@ -106,7 +106,7 @@ def fill(text, **values):
 class Api:
     """What the page calls (POST /api/<name>, only the names in CALLS); what happens comes back through _events."""
     CALLS = {"env", "status", "locate", "art", "busy", "install", "uninstall", "reframework_check", "reframework_pick",
-             "reframework", "remove_everything", "delete_build", "move_data", "cancel", "get_log", "open", "report"}
+             "reframework", "remove_everything", "delete_build", "clear_cache", "move_data", "cancel", "get_log", "open", "report"}
 
     def __init__(self, product_path, dev=False):
         self.product_path = str(Path(product_path).resolve())
@@ -263,6 +263,10 @@ class Api:
         if self.product is None or self.product.unit(str(unit)) is None:
             return {"ok": False, "code": 2, "error": f"{unit!r} is not a unit of {self.name}"}
         return self._no_game() or self._start(["delete-build", str(unit), "--json"])
+
+    def clear_cache(self):
+        """Clear: the steps' cache only (`clear-cache`, issue #25); the next build is slower, nothing else changes."""
+        return self._no_game() or self._start(["clear-cache", "--json"])
 
     def move_data(self):
         """The build data's Change...: a folder the player picks, the data moved into <it>/<dataFolder> (`move-data`,

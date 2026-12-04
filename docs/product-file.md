@@ -44,6 +44,7 @@ nsm-install build [units...] [--full] [--record-times] [--events] [--cancel-on-s
 nsm-install uninstall <units|all> [--keep-changed] [--force] [--purge] [--dry-run]
 nsm-install delete-build <unit|all>        # a unit's build and stamp; all: every build, the stamps and the cache
 nsm-install move-data <folder>             # the build data into <folder>\<dataFolder>, remembered
+nsm-install clear-cache                    # the steps' cache only (NSM_CACHE): the next build is slower
 nsm-install remove-everything [--keep-changed] [--force] [--dry-run]   # uninstall all --purge, then all build data
 nsm-install reframework [zip] [--check]
 nsm-install locate <game> <folder> | --forget

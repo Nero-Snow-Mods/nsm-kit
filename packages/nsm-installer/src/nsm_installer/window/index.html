@@ -321,6 +321,9 @@ function render() {
         ${bd.sameDrive ? "" : `<div class="sub warn wrap">${te("space.otherDrive", gv)}</div>`}</div>
         ${bd.movable ? `<button onclick="moveData()" ${can ? "" : "disabled"} title="${te("space.changeTip")}">${te("space.change")}</button>` : ""}
         ${bd.exists ? `<button onclick="api().open(${arg("folder:" + bd.path)})">${te("button.openFolder")}</button>` : ""}</div>
+      ${bd.cacheBytes ? `<div class="row"><div class="grow"><div class="name">${te("space.cache", {size: gb(bd.cacheBytes)})}</div>
+        <div class="sub wrap">${te("space.cacheSub")}</div></div>
+        <button class="danger" onclick="run('clear_cache')" ${can ? "" : "disabled"}>${te("space.clear")}</button></div>` : ""}
       <div class="row"><div class="grow"><div class="name">${te("remove.name")}</div>
         <div class="sub wrap">${confirming ? te("remove.sure", gv) + " " + te("remove.sureBuild", gv) : te("remove.sub", gv)}</div></div>
         ${confirming ? `<button onclick="confirming = false; render()">${te("remove.keep")}</button>
@@ -431,7 +434,7 @@ async function install() {
 let lastRun = null;     // what run() started last (onDone asks about REFramework again after its own run)
 async function run(what, a) {
   start(t({uninstall: "progress.uninstalling", reframework: "progress.reframework",
-           delete_build: "progress.deletingBuild"}[what] || "progress.working"));
+           delete_build: "progress.deletingBuild", clear_cache: "progress.clearingCache"}[what] || "progress.working"));
   lastRun = what;
   started(await (a === undefined ? api()[what]() : api()[what](a)));
 }

@@ -760,6 +760,20 @@ def delete_build(product, unit, *, game_dir=None, build=None):
     return {"unit": unit, "bytes": gone, "path": str(build), "removed": removed}
 
 
+def clear_cache(product, *, game_dir=None, build=None):
+    """Delete the steps' cache (NSM_CACHE, `cache` beside the build; issue #25): it only speeds up the next build, so
+    nothing installed or built needs it. Refused while a build or install uses the data folder (exit 6). Needs no
+    game."""
+    target = games.find(product, product.target, game_dir)
+    build, folder, _ = _data_of(product, build, target["path"] if target["found"] else None)
+    cache = build.parent / "cache"
+    gone = 0
+    with steps.build_lock(product, build):
+        if cache.exists():
+            gone = _rmtree(cache)
+    return {"bytes": gone, "path": str(cache)}
+
+
 def move_data(product, dest, *, game_dir=None):
     """The window's build data "Change..." (REmix #472): the data folder becomes <dest>/<dataFolder> (dest itself when
     it has that name), remembered in settings.json; build data already there (build, stamps, cache) moves along, a
@@ -878,7 +892,8 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
            "build": {"path": str(build), "exists": build.is_dir(), "drive": drive(build),
                      "freeBytes": free_bytes(build),
                      "sameDrive": bool(result["found"]) and drive(build) == drive(result["path"]),
-                     "movable": movable, "chosen": bool(games.settings(product).get("dataFolder"))},
+                     "movable": movable, "chosen": bool(games.settings(product).get("dataFolder")),
+                     "cacheBytes": _size(build.parent / "cache")},       # the steps' cache (#25): 0 when none
            "core": {"id": product.core.id, "alone": product.core.d.get("alone", True)},
            "units": [], "problems": []}
     game = Game(result["path"], product) if result["found"] else None

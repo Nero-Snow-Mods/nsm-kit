@@ -27,7 +27,9 @@ nsm-window --check out.json                               # draw it in headless 
 - **Space**: the build folder and its drive's free space, Change... (`move-data`: a folder the player picks, the
   build data moved into `<it>\<dataFolder>`), and Remove everything (`remove-everything`: the whole mod uninstalled with
   its player data, then every build and the remembered settings: nothing is left, DESIGN #19). A pack built and not
-  installed has Delete build data (`delete-build <pack>`).
+  installed has Delete build data (`delete-build <pack>`). When the steps keep a cache (`NSM_CACHE`), a Build cache
+  row shows its size and Clear (`clear-cache`: only the cache; the next build is slower, nothing installed changes;
+  issue #25).
 - **Progress** of a run (`--events`), Cancel, and the log (Copy log).
 
 ## How it runs

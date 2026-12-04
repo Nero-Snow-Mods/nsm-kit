@@ -283,6 +283,13 @@ def test_build_data_calls(world, monkeypatch, tmp_path):
         assert r.call("delete_build", "p1") is True
         result = r.done()
         assert result["ok"] and result["deleted"]["unit"] == "p1", result
+        moved = tmp_path / "Moved" / "DemoMod"
+        (moved / "cache").mkdir(parents=True, exist_ok=True)
+        (moved / "cache" / "a.bin").write_bytes(b"c" * 10)        # the steps' cache: Clear (#25)
+        assert r.call("status")["build"]["cacheBytes"] == 10
+        assert r.call("clear_cache") is True
+        result = r.done()
+        assert result["ok"] and result["cleared"]["bytes"] == 10 and not (moved / "cache").exists(), result
         assert r.call("remove_everything") is True
         result = r.done()
         assert result["ok"] and result["left"] == [], result

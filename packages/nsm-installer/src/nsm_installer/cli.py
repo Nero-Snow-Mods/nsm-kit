@@ -14,6 +14,7 @@ The window (issue #3) and a mod's dev scripts shell out to it.
     nsm-install delete-build pack1           # a unit's build and stamp (frees its space; the next install rebuilds)
     nsm-install delete-build all             # every build, the stamps and the steps' cache
     nsm-install move-data "D:/Games"         # the build data into D:/Games/<dataFolder>, remembered (issue #15)
+    nsm-install clear-cache                  # the steps' cache only (issue #25): the next build is slower, nothing else
     nsm-install remove-everything            # uninstall all --purge, then every build and the remembered settings:
                                              # the tool leaves nothing (the window's Remove everything)
     nsm-install reframework [--check] [zip]  # REFramework from the player's own download, never online
@@ -25,7 +26,7 @@ JSON object on stdout; messages go to stderr). install and uninstall take --game
 install and build take --events (progress as JSON lines on stdout, ending with {"event": "result", ...}) and
 --cancel-on-stdin (a line "cancel" on stdin, or stdin closing, cancels); install takes --link (built files hard
 linked), --allow-older and --no-build; uninstall takes --keep-changed and --purge; remove-everything takes
---force, --keep-changed and --dry-run; delete-build and remove-everything take --build.
+--force, --keep-changed and --dry-run; delete-build, clear-cache and remove-everything take --build.
 
 Exit codes (errors.py): 0 done; 1 failed (this run's writes taken back); 2 bad arguments or product file; 3 something
 needed is missing (the game, REFramework, a source game, a build, the core); 4 not installed; 5 files in the way
@@ -147,6 +148,8 @@ def main(argv=None):
     db = sub.add_parser("delete-build", parents=[common], help="delete a unit's build (frees its space)")
     db.add_argument("unit", help="a unit with build steps, or all (every build, the stamps and the cache)")
     db.add_argument("--build", help="the build folder (default: the data folder's build)")
+    cc = sub.add_parser("clear-cache", parents=[common], help="delete the steps' cache (the next build is slower)")
+    cc.add_argument("--build", help="the build folder (default: the data folder's build); its cache is beside it")
     mv = sub.add_parser("move-data", parents=[common], help="move the build data to <folder>/<dataFolder>")
     mv.add_argument("folder", help="where the data folder goes (a folder named for the mod is made in it)")
     rm = sub.add_parser("remove-everything", parents=[common],
@@ -200,6 +203,8 @@ def main(argv=None):
                                    purge=a.purge, dry_run=a.dry_run, dev=a.dev, log=say)
         elif a.cmd == "delete-build":
             out = {"deleted": engine.delete_build(prod, a.unit, game_dir=a.game_dir, build=a.build)}
+        elif a.cmd == "clear-cache":
+            out = {"cleared": engine.clear_cache(prod, game_dir=a.game_dir, build=a.build)}
         elif a.cmd == "move-data":
             out = {"moved": engine.move_data(prod, a.folder, game_dir=a.game_dir)}
         elif a.cmd == "remove-everything":
@@ -255,6 +260,9 @@ def main(argv=None):
         d = out["deleted"]
         print(f"deleted {'all build data' if d['unit'] == 'all' else f'the {d['unit']} build'}: "
               f"{d['bytes'] / (1 << 30):.1f} GB freed")
+    elif a.cmd == "clear-cache":
+        c = out["cleared"]
+        print(f"cleared the cache ({c['path']}): {c['bytes'] / (1 << 20):.0f} MB freed")
     elif a.cmd == "move-data":
         m = out["moved"]
         print(f"build data {'moved' if m['moved'] else 'now goes'} to {m['to']}"
