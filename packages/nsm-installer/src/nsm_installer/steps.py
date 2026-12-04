@@ -168,7 +168,8 @@ def split_read(pattern):
 
 def expand(root, pattern):
     """The files under root matching a pattern, relative and sorted: walking only below its literal folders, and no
-    deeper than it can match (a game's `*.pak` reads its top folder only)."""
+    deeper than it can match (a game's `*.pak` reads its top folder only). Never into git's or Python's caches, as
+    classify: a Python step writes __pycache__ beside the tools it reads (#35)."""
     if root is None:
         return []
     top = F.literal_prefix(pattern)
@@ -181,6 +182,7 @@ def expand(root, pattern):
     out = []
     for dirpath, dirs, names in os.walk(base):
         depth = len(Path(dirpath).relative_to(base).parts)
+        dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
         if levels is not None and depth >= levels - 1:
             dirs[:] = []
         rel_dir = Path(dirpath).relative_to(root).as_posix()

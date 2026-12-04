@@ -13,6 +13,8 @@ Players affected: no until a mod uses them (the DMC5 mod, #7); a product without
 - A `built` item's `include`: packs that build into one shared game folder (the DMC5 packs' Wwise banks) each own
   only their matching files there, for install, a step's default `writes`, a full rebuild and `delete-build` (#32).
   `{unit}` is filled in inside `include` patterns too; the validator refuses overlapping built roots.
+- Fixed: a step's declared `reads` pattern over the mod's tools (`tools/**`) no longer matches the `__pycache__`
+  Python writes beside them, which left every Python step's build stale right after it was built (#35).
 
 ## 0.2.0
 Players affected: yes. Remove everything now deletes the build data too (about 4.5 GB for REmix's Requiem pack), as
