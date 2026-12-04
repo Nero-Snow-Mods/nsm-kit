@@ -151,6 +151,48 @@ def test_dev_only_steps_and_test_packs(b):
         del os.environ["NSM_TEST"]
 
 
+REUSE_STEP = """import os, sys
+from pathlib import Path
+from nsm_installer import stash
+out = Path(sys.argv[1]) / "natives/stm/_Demo/p1"
+out.mkdir(parents=True, exist_ok=True)
+sheet = Path(sys.argv[2]).read_text(encoding="utf-8")
+log = Path(os.environ["FAKE_STEP_LOG"])
+log.mkdir(exist_ok=True)
+for name in ("same", "changes"):
+    rel = f"natives/stm/_Demo/p1/{name}.user.2"
+    if name == "same" and stash.take(rel):          # its input never changes: the last build's file is the same
+        continue
+    (out / f"{name}.user.2").write_text(name + " " + sheet, encoding="utf-8")
+    (log / f"{len(list(log.iterdir())):04d}-made-{name}").write_text(f"made {name}", encoding="utf-8")
+left = os.environ.get("NSM_STASH")
+print("stash files left:", sum(1 for _ in Path(left).rglob("*") if _.is_file()) if left and Path(left).exists() else 0)
+"""
+
+
+def test_a_rerun_step_takes_back_its_unchanged_files(b):
+    """#23: a stale step's old files wait in its stash (NSM_STASH) instead of being deleted; a file it takes back is
+    the same file (not remade), counts as written, and is installed; the stash is gone after the step."""
+    w = b.w
+    write(w.mod, {"fake/reuse_step.py": REUSE_STEP})
+    b.set_steps([{"run": ["{python}", "fake/reuse_step.py", "{build}", "sheets/x.json"], "trace": True}])
+    w.install(["base", "p1"])
+    assert sorted(b.ran()) == ["made changes", "made same"]
+    same = b.d / "same.user.2"
+    first = os.stat(same)
+    b.sheet("x", '{"v": 2}')                # the step is stale: it reruns
+    w.install(["p1"])
+    assert b.ran() == ["made changes"], "the unchanged file was taken back, not made again"
+    again = os.stat(same)
+    assert (again.st_ino, again.st_mtime_ns) == (first.st_ino, first.st_mtime_ns), "the same file"
+    assert (b.d / "changes.user.2").read_text(encoding="utf-8") == 'changes {"v": 2}'
+    assert sorted(b.stamp()["steps"][0]["writes"]) == ["natives/stm/_Demo/p1/changes.user.2",
+                                                       "natives/stm/_Demo/p1/same.user.2"], "taken back = written"
+    assert (w.game / "natives/stm/_Demo/p1/same.user.2").is_file()
+    assert not (w.build.parent / "stash").exists(), "nothing left in the stash"
+    assert b.state()["current"], b.state()
+
+
 def test_builds(b):
     """REmix's build_cases: built before the install, current not rebuilt, stale steps rerun in order, full, a failed
     step, the next build going on from it, a hand build used as it is."""

@@ -57,7 +57,8 @@ ROOTS = ("build", "target", "source", "product")    # build first: a dev checkou
 
 # ------------------------------------------------------------------ where
 
-DATA = ("build", "stamps", "cache")     # what a data folder holds of a build: the build, its stamps, the steps' cache
+DATA = ("build", "stamps", "cache", "stash")     # a data folder's build parts: the build, its stamps, the steps' cache,
+#                                                and a rerun step's old files while it runs (stash.py, #23)
 BUILD_LOCK = ".nsm-build.lock"          # beside them while a build, an install from it, a move or a delete runs
 
 
@@ -139,7 +140,7 @@ class Context:
         """(root, path relative to it) of an absolute path a step read, or None when it is none of ours: outside every
         root, or the stamps, the steps' cache folder (NSM_CACHE), git's or Python's caches."""
         p = os.path.abspath(os.path.join(self.product.root, path))
-        if any(under(p, self.build.parent / d) is not None for d in ("stamps", "cache")):
+        if any(under(p, self.build.parent / d) is not None for d in ("stamps", "cache", "stash")):
             return None
         for name in ROOTS:
             base = self.roots[name]
@@ -411,6 +412,28 @@ def remove(build, rel):
         d = d.parent
 
 
+def to_stash(build, rel, stash):
+    """A rerun step's old build file moved into its stash (#23), for the step to take back; deleted when it can't be."""
+    src, dest = F.long(Path(build) / rel), F.long(Path(stash) / rel)
+    if not src.is_file():
+        return
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(src, dest)
+    except OSError:
+        pass
+    remove(build, rel)          # its emptied folders (and the file itself, if it couldn't move)
+
+
+def clear_stash(stash):
+    if stash.exists():
+        shutil.rmtree(F.long(stash), ignore_errors=True)
+    try:
+        stash.parent.rmdir()       # stash/, when no other unit's is there
+    except OSError:
+        pass
+
+
 def detach(path):
     """A build file hard linked into the game (an install with --link) made a file of its own (a copy through a temp
     name), so a step rewriting it in place leaves the installed one as it was (REmix #194)."""
@@ -532,6 +555,8 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
            "NSM_UNIT": unit.id, "NSM_CACHE": str(b.parent / "cache"),     # a step's own cache, kept between builds
            "NSM_PRODUCT_ROOT": str(ctx.roots["product"]),       # the tracer keeps what it reads there (issue #19)
            **{f"NSM_{k.upper()}": str(v) for k, v in ctx.roots.items() if v is not None and k in ("target", "source")}}
+    stash = b.parent / "stash" / unit.id     # a rerun step's old files, for it to take back (stash.py, #23)
+    env["NSM_STASH"] = str(stash)
     env.pop("NSM_TEST", None)
     if unit.test:
         env["NSM_TEST"] = "1"        # a dev pack shipped in a test package (#22): its steps build its dev-only rows too
@@ -622,11 +647,15 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
             others = {w for k, r in enumerate(recs) if k != i for w in r.get("writes", [])}
             recs[i] = {"name": step_name(steps[i]), "run": steps[i]["run"], "done": False, "writes": sorted(had)}
             F.write_json(sp, stamp)
-            for rel in had - others:            # its own old files: gone, so nothing old is read as new
-                remove(b, rel)
+            clear_stash(stash)
+            for rel in had - others:            # its own old files: out of the build, into its stash to take back
+                to_stash(b, rel, stash)
             for rel in had & others:            # shared ones it may rewrite in place: off the game's copy first
                 detach(b / rel)
-            err = run(i)
+            try:
+                err = run(i)
+            finally:
+                clear_stash(stash)          # what it didn't take back
             ran.append(i)
             if err:
                 raise err
