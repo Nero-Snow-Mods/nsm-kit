@@ -436,3 +436,25 @@ def test_command_line_build(b):
     assert "build stale" in p.stdout and "sheets/y.json changed" in p.stdout, p.stdout
     p = run(w, "build", "p1", *args)
     assert p.returncode == 0 and "steps 2 ran" in p.stdout, p.stdout + p.stderr
+
+
+def test_a_packaged_trace_keeps_the_products_files(tmp_path, monkeypatch, capfd):
+    """Packaged, sys.prefix is the package's folder, which holds app/ (the product's): the tracer keeps what a step
+    reads there, and leaves out Python's own files and lib/ (issue #19: an update reused a stale build)."""
+    import sys
+    from nsm_installer import protocol, trace
+    pkg = tmp_path / "Mod"
+    monkeypatch.setattr(sys, "prefix", str(pkg))
+    monkeypatch.setattr(sys, "base_prefix", str(pkg))
+    monkeypatch.setattr(sys, "exec_prefix", str(pkg))
+    monkeypatch.setenv("NSM_PRODUCT_ROOT", str(pkg / "app"))
+    monkeypatch.setattr(trace, "reads", {str(pkg / "app" / "tools" / "step.py"), str(pkg / "app" / "sheets" / "a.json"),
+                                         str(pkg / "python314.zip" / "json" / "__init__.py"),
+                                         str(pkg / "lib" / "numpy" / "core.py"), str(tmp_path / "game" / "a.pak")})
+    monkeypatch.setattr(trace, "listed", {str(pkg / "app" / "sheets"), str(pkg / "lib")})
+    trace.report()
+    got = [m for line in capfd.readouterr().out.splitlines() if (m := protocol.parse(line))][-1]
+    mine = sorted(p for p in got["read"] if p.startswith(str(tmp_path)))     # not this test run's own modules
+    assert mine == sorted([str(pkg / "app" / "sheets" / "a.json"), str(pkg / "app" / "tools" / "step.py"),
+                           str(tmp_path / "game" / "a.pak")]), mine
+    assert got["listed"] == [str(pkg / "app" / "sheets")]

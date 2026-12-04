@@ -503,6 +503,7 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
     F.write_json(sp, stamp)
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "NSM_PROGRESS": "1", "NSM_BUILD": str(b),
            "NSM_UNIT": unit.id, "NSM_CACHE": str(b.parent / "cache"),     # a step's own cache, kept between builds
+           "NSM_PRODUCT_ROOT": str(ctx.roots["product"]),       # the tracer keeps what it reads there (issue #19)
            **{f"NSM_{k.upper()}": str(v) for k, v in ctx.roots.items() if v is not None and k in ("target", "source")}}
     running, last = {}, {}      # the running process; each rerun step's last record (its hashes are reused)
 
