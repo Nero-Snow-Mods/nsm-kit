@@ -71,13 +71,28 @@ def _outside(p, skip):
     return not any(p == s or p.startswith(s + os.sep) for s in skip)
 
 
+def _ours(p, root, libs, python):
+    """Is p a file of the step's own (the product's, a game's, the build's), not Python's or the installer's? The
+    packages (site-packages, a package's lib/) and nsm_installer never are; anything under the product's folder is
+    (issue #19: packaged, sys.prefix is the package's folder, which holds app/, the product's); the rest of Python's
+    own folders never are."""
+    if not _outside(p, libs):
+        return False
+    if root and not _outside(p, {root}):
+        return True
+    return _outside(p, python)
+
+
 def report():
-    skip = {os.path.abspath(p) for p in (sys.prefix, sys.base_prefix, sys.exec_prefix)}
-    skip |= {os.path.abspath(p) for p in sys.path if "site-packages" in p}
-    skip.add(os.path.dirname(os.path.abspath(__file__)))         # nsm_installer: the installer's, not the step's
+    root = os.environ.get("NSM_PRODUCT_ROOT")
+    root = os.path.abspath(root) if root else None
+    python = {os.path.abspath(p) for p in (sys.prefix, sys.base_prefix, sys.exec_prefix)}
+    libs = {os.path.abspath(p) for p in sys.path if "site-packages" in p}
+    libs |= {os.path.join(p, "lib") for p in python}                 # a package's lib/: its wheels, nsm-installer
+    libs.add(os.path.dirname(os.path.abspath(__file__)))           # nsm_installer: the installer's, not the step's
     mods = {_path(getattr(m, "__file__", None)) for m in list(sys.modules.values())}
-    got = sorted(p for p in reads | mods if p and _outside(p, skip) and "__pycache__" not in p)
-    protocol.say({"read": got, "listed": sorted(p for p in listed if _outside(p, skip))}, always=True)
+    got = sorted(p for p in reads | mods if p and _ours(p, root, libs, python) and "__pycache__" not in p)
+    protocol.say({"read": got, "listed": sorted(p for p in listed if _ours(p, root, libs, python))}, always=True)
 
 
 def main():

@@ -15,3 +15,5 @@ Players affected: no (first release; no mod ships it yet).
 - `nsm-package` and `nsm-export`, moved from REmix: the portable zip from the product's `package` section,
   behind the `nsm-pins` release gate; the packaged window installs with `--link`; a packaged build step's
   `{python}` runs through `<Mod>.exe run` (DESIGN #18).
+- A packaged traced step records the mod's own files it reads (they sit in the package's folder, which the
+  tracer skipped as Python's): an update rebuilds what changed instead of reusing the old build (issue #19).

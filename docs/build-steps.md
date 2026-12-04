@@ -27,8 +27,9 @@ reruns only the stale ones. A step can be in any language: a Python script, a .N
 | `seconds` | Its expected time on a typical PC, the bar's weight until this PC or the measured file has one. |
 
 Placeholders: `{python}` (the installer's Python), `{product}`, `{build}`, `{target}`, `{source}` (a pack's source
-game only), `{unit}`. A step also gets `NSM_PROGRESS=1`, `NSM_BUILD`, `NSM_UNIT`, `NSM_TARGET`, `NSM_SOURCE` and
-`NSM_CACHE` (a folder beside the build for its own cache, kept between builds) in its environment; its stdin is
+game only), `{unit}`. A step also gets `NSM_PROGRESS=1`, `NSM_BUILD`, `NSM_UNIT`, `NSM_TARGET`, `NSM_SOURCE`,
+`NSM_PRODUCT_ROOT` (the product file's folder) and `NSM_CACHE` (a folder beside the build for its own cache, kept
+between builds) in its environment; its stdin is
 closed. Exit 0 is success; anything else fails the build, and the last lines of its output are shown.
 
 A step is **stale**, and reruns, when it is new or changed in the list, didn't finish, a file it read changed or is
