@@ -3,6 +3,13 @@
 Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
 or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
 
+## 0.4.1
+Players affected: yes, from a mod's next release packaged with it: a player who pip-installed a package (numpy,
+Pillow) for their own Python of the same version no longer risks the mod's exe loading theirs instead of the one it
+ships.
+- Fixed: the packaged exe's `sys.path` held the player's user site-packages (`%APPDATA%\Python\Python3XY\site-packages`)
+  and the package's top folder; now only `files/python/python3XY.zip`, `files/python` and `files/lib` (#39).
+
 ## 0.4.0
 Players affected: yes, from a mod's next release packaged with it: the zip's top folder is the mod's exe, the
 notices, Python's DLL and the vcruntime DLLs, and one `files` folder; nothing else changes for them.
