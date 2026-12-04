@@ -43,6 +43,17 @@ gone, a file its `reads` patterns match is new, or a file it wrote is missing fr
 that reads, lists or writes a file a stale step writes. What a step wrote is what changed in the build folder while it
 ran, so nothing has to declare it.
 
+### Side by side
+
+With `"build": {"jobs": n}` in the product file (#13; at most the PC's processors), up to n of a unit's steps run at
+once. A step waits for every earlier step whose files it reads, lists or writes, or that reads or lists its files, by
+both steps' records in the last build's stamp; for a first build by the `waits` the reference build measured (below);
+with neither, for every earlier step, as one at a time does. It runs beside others only when it and each of them list
+`writes` patterns that can't name the same file, so every file that changes while they run is known to be one step's
+(a step with no `writes` runs alone). A step that failed beside another runs again on its own before the build fails;
+one whose new record says it uses the files of a step it ran beside runs again after it. Each step's stash is its own
+(`stash\<unit>\<n>`). The default, 1, runs the steps one at a time in their order.
+
 ## The `@@nsm` protocol
 
 A step talks to the installer with lines on stdout: `@@nsm `, then one JSON object, alone on its line, flushed. Every
@@ -104,5 +115,6 @@ so nothing is left (DESIGN #19).
 on a reference PC writes each step's time and each unit's size into the product's `build.measured` file:
 
 ```json
-{"sora": {"seconds": {"select screen": 38.2, "convert_look.py": 12.0}, "bytes": 925246266}}
+{"sora": {"seconds": {"select screen": 38.2, "convert_look.py": 12.0},
+          "waits": {"select screen": [], "convert_look.py": ["select screen"]}, "bytes": 925246266}}
 ```

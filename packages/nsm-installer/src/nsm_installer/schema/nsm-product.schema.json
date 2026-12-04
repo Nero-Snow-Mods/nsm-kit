@@ -249,7 +249,12 @@
     },
     "measured": {
      "$ref": "#/$defs/path",
-     "description": "A JSON file beside the product file with what a reference build measured, per unit: {\"<unit>\": {\"seconds\": {\"<step name>\": s}, \"bytes\": n}} (`nsm-install build --record-times` writes it): the meter's weights and the free-space check (DESIGN #15)."
+     "description": "A JSON file beside the product file with what a reference build measured, per unit: {\"<unit>\": {\"seconds\": {\"<step name>\": s}, \"waits\": {\"<step name>\": [\"<earlier step name>\"]}, \"bytes\": n}} (`nsm-install build --record-times` writes it): the meter's weights, the free-space check, and which steps a first build may run side by side (DESIGN #15, #13)."
+    },
+    "jobs": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "How many of a unit's build steps may run at once (at most the PC's processors). A step waits for every earlier step it uses the files of (by the last build's records, or for a first build the measured waits, else every earlier step), and runs beside others only when it and they list `writes` that can't overlap. 1 (the default): one at a time."
     }
    }
   },

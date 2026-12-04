@@ -297,10 +297,11 @@ class Product:
         self.never_loose = d.get("neverLoose", [])
         self.build_ignore = d.get("build", {}).get("ignore", [])
         self.measured_file = d.get("build", {}).get("measured")
+        self.build_jobs = d.get("build", {}).get("jobs", 1)     # how many of a unit's steps may run at once (#13)
         self.data_folder = d.get("dataFolder") or self.id
 
     def measured(self, uid):
-        """What a reference build measured for a unit (build.measured): {"seconds": {step name: s}, "bytes": n}, or
+        """What a reference build measured for a unit (build.measured): {"seconds": {step name: s}, "waits": {step name: [step names]}, "bytes": n}, or
         {} (no file, or none for the unit)."""
         if not self.measured_file:
             return {}
