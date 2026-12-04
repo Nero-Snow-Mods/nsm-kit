@@ -27,7 +27,10 @@ any part of a name, `?` one character, case-insensitive.
 | `playerData` | Folders written while playing; kept on uninstall unless `--purge` with the whole mod. |
 | `shared` | `{"pattern", "what"}`: files only this mod may write; status names another writer's copy (DESIGN #13). |
 | `neverLoose` | `{"pattern", "why"}`: files that must never be loose in the game; no unit may install one, status flags one. |
-| `links`, `theme`, `text`, `credits` | The window's (issue #3): links opened in the browser, accent colours and logo, the string table, third-party credits (`name`, `license`, `what`, `url`, `notice`). |
+| `links` | The window's links, opened in the player's browser, by key (`releases`, `issues`, ...); a link's label is `text["link.<key>"]` (DESIGN #17). |
+| `theme` | The window's look: `accent`, `accentText` (links, the bar's end), `background` (`#rrggbb`), `logo` (a picture beside the product file). Default: REmix's dark, red look. |
+| `text` | The window's string table: any key of [`window/text.json`](../packages/nsm-installer/src/nsm_installer/window/text.json) (English defaults; `{name}`, `{game}`, ... filled in), `link.<key>`, `contents.<kind>`. Another key is refused. |
+| `credits` | Third-party code and tools, the window's Credits screen: `name`, `license`, `what`, `url`, `notice` (a file beside the product file). |
 | `notes`, unit `notes`, file `note` | Free text. |
 | unit `steps` | The build steps (DESIGN #2, #15): each `run` (a command line), `reads`, `writes`, `seconds`, `name`, `trace`. [Build steps](build-steps.md) explains them and the `@@nsm` protocol. |
 
@@ -41,6 +44,7 @@ nsm-install uninstall <units|all> [--keep-changed] [--force] [--purge] [--dry-ru
 nsm-install reframework [zip] [--check]
 nsm-install locate <game> <folder> | --forget
 nsm-install validate
+nsm-window [--dev] [--check FILE]          # the window (docs/window.md)
 ```
 
 Every command takes `--product` (default `$NSM_PRODUCT`, else `nsm-product.json` here), `--game-dir`, `--json` and

@@ -1,0 +1,210 @@
+"""The installer window (issue #3): its server's security (moved from REmix's tools/check/install_cases/window.py, REmix
+main 8dc7f3cf), opening with no game installed (the window opens, Locate... is the only action, nothing installs),
+the product file's look, words and credits, and Locate... remembering a folder."""
+import http.client
+import json
+import re
+import threading
+import time
+from importlib import resources
+
+import pytest
+
+from nsm_installer import product as products, window
+from nsm_installer.errors import MISSING
+
+
+class Running:
+    """The window's server on the fake world, serving in a thread, with the page's own way of asking."""
+
+    def __init__(self, w, key="the-runs-key"):
+        self.api = window.Api(w.mod / "nsm-product.json")
+        self.server, self.url = window.serve(self.api, key)
+        self.port = self.server.server_address[1]
+        self.key = key
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def ask(self, method, path, headers=None, body=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
+        c.request(method, path, body=body, headers={"Host": f"127.0.0.1:{self.port}", **(headers or {})})
+        r = c.getresponse()
+        return r.status, r.read()
+
+    def call(self, name, *args):
+        status, body = self.ask("POST", f"/api/{name}", {"X-NSM-Key": self.key, "Content-Type": "application/json"},
+                                json.dumps({"args": list(args)}).encode())
+        assert status == 200, f"{name}: {status}"
+        return json.loads(body)
+
+    def done(self, timeout=60):
+        """The result of the run started last (its onDone event)."""
+        end, seen = time.time() + timeout, 0
+        while time.time() < end:
+            events, seen_now = self.api.poll(seen, wait=1)
+            seen = seen_now
+            for fn, args in events:
+                if fn == "onDone":
+                    return args[0]
+        raise AssertionError("no onDone")
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def no_game(world, monkeypatch, tmp_path):
+    """The fake world with no game installed anywhere this PC's installer looks: no target, no source games."""
+    monkeypatch.setenv("PROGRAMDATA", str(tmp_path / "no-programdata"))
+    for folder in (world.game, world.src1, world.src2):
+        for f in folder.iterdir():
+            f.unlink()
+        folder.rmdir()
+    return world
+
+
+def test_only_our_page_may_call(world):
+    r = Running(world)
+    ours = {"X-NSM-Key": "the-runs-key", "Content-Type": "application/json"}
+    try:
+        status, page = r.ask("GET", "/?k=the-runs-key")
+        assert status == 200 and b"the-runs-key" in page and b"__NSM_KEY__" not in page
+        assert b"<title>Demo Mod</title>" in page and b"__NSM_TITLE__" not in page
+        assert r.ask("GET", "/")[0] == 403 and r.ask("GET", "/?k=another")[0] == 403, "the page without the key"
+        assert r.ask("POST", "/api/busy", ours, b'{"args": []}') == (200, b"false"), "a call with the key"
+        assert r.ask("POST", "/api/busy", {}, b'{"args": []}')[0] == 403, "a call without the key"
+        assert r.ask("POST", "/api/busy", {**ours, "Origin": "https://example.com"}, b"{}")[0] == 403, "another site"
+        assert r.ask("POST", "/api/busy", {**ours, "Host": "example.com"}, b"{}")[0] == 403, "DNS rebinding"
+        assert r.ask("POST", "/api/_run", ours, b"{}")[0] == 403, "a name not on the call list"
+        assert r.ask("POST", "/api/closing", ours, b"{}")[0] == 403, "a name not on the call list"
+        assert r.ask("GET", "/api/_poll")[0] == 404, "what happens, without the key"
+        assert r.call("open", "https://example.com") is False, "an address from the page is never opened"
+        assert r.call("open", "folder:C:/Windows") is False, "only the game's and build's folders open"
+    finally:
+        r.close()
+
+
+def test_opens_with_no_game_installed(no_game):
+    w = no_game
+    before = sorted(p.relative_to(w.tmp).as_posix() for p in w.tmp.rglob("*"))
+    r = Running(w)
+    try:
+        env = r.call("env")
+        assert env["name"] == "Demo Mod" and env["error"] is None and env["version"] == "1.0.0"
+        st = r.call("status")
+        assert st["ok"] and st["game"]["found"] is False and st["game"]["title"] == "Target Game"
+        assert st["game"]["art"] is None, "a game not on this PC has no picture: the page's placeholder"
+        assert {g: v["locate"] for g, v in st["games"].items()} == {"tgt": True, "src1": True, "src2": True}
+        assert any("wasn't found on this PC" in p for p in st["problems"])
+        # every write is refused while the game isn't found, before anything runs
+        for name, args in (("install", [["base", "p1"]]), ("uninstall", [["p1"]]), ("reframework", []),
+                           ("remove_everything", []), ("reframework_check", [])):
+            out = r.call(name, *args)
+            assert out["ok"] is False and out["code"] == MISSING and "isn't installed on this PC" in out["error"], name
+        assert r.call("busy") is False
+        assert r.call("art", "tgt") is None
+        # and the engine refuses too, if a call got past the window
+        r.api._found = True
+        assert r.call("install", ["base"]) is True
+        result = r.done()
+        assert result["ok"] is False and result["code"] == MISSING and "wasn't found" in result["error"]
+    finally:
+        r.close()
+    after = sorted(p.relative_to(w.tmp).as_posix() for p in w.tmp.rglob("*"))
+    assert [p for p in after if p not in before and not p.startswith("LocalAppData")] == [], "nothing written"
+
+
+def test_page_with_no_game_installed(no_game):
+    """The page itself, drawn by headless Edge: the game's title, a placeholder, "not installed on this PC", and
+    Locate... as the only thing that can be pressed."""
+    if not window.edge():
+        pytest.skip("no Edge on this PC")
+    r = Running(no_game)
+    try:
+        shown = window.self_check(r.api, r.url, timeout=60)
+    finally:
+        r.close()
+    assert "Target Game" in shown["text"] and "isn't installed on this PC" in shown["text"], shown
+    assert shown["placeholders"] >= 1 and shown["pictures"] == 0, shown
+    assert shown["enabled"] and set(shown["enabled"]) == {"Locate..."}, shown
+    assert shown["title"] == "Demo Mod" and shown["accent"] == window.THEME["accent"], shown
+
+
+def test_look_words_and_credits_from_the_product(world):
+    w = world
+    (w.mod / "logo.png").write_bytes(b"\x89PNG fake")
+    (w.mod / "NOTICE.txt").write_text("notice", encoding="utf-8")
+    w.edit(theme={"accent": "#2266cc", "logo": "logo.png"}, links={"releases": "https://example.com/releases"},
+           text={"packs.heading": "Missions", "link.releases": "Updates"},
+           credits=[{"name": "Tool", "license": "MIT", "what": "does things", "url": "https://example.com/tool",
+                     "notice": "NOTICE.txt"}])
+    env = window.Api(w.mod / "nsm-product.json").env()
+    assert env["theme"] == {**window.THEME, "accent": "#2266cc"}
+    assert env["logo"].startswith("data:image/png;base64,")
+    assert env["links"] == ["releases"] and env["text"]["link.releases"] == "Updates"
+    assert env["text"]["packs.heading"] == "Missions" and env["text"]["looking"] == window.default_text()["looking"]
+    assert env["credits"] == [{"name": "Tool", "what": "does things", "license": "MIT", "url": "https://example.com/tool",
+                               "notice": True}]
+    assert env["org"]["name"] == "Nero Snow Mods"
+
+
+def test_string_table_is_complete_and_checked(world):
+    """Every label the page and the server use is in window/text.json; a product's unknown key is refused."""
+    text = window.default_text()
+    page = resources.files("nsm_installer.window").joinpath("index.html").read_text(encoding="utf-8")
+    server = resources.files("nsm_installer.window").joinpath("__init__.py").read_text(encoding="utf-8")
+    used = set(re.findall(r'\bte?\("([\w.]+)"', page)) | set(re.findall(r'"((?:progress|reframework|badge|install|'
+                                                                     r'game|core|space|remove|credits|log)\.\w+)"', page))
+    used |= set(re.findall(r'self\.t\("([\w.]+)"', server)) | {"locate.pickTarget", "locate.pickSource"}
+    assert used - set(text) == set()
+    for words in text.values():
+        assert not re.search(r"REmix|Resident Evil|RE4|Mercenaries|re4\.exe", words), words
+    w = world
+    w.edit(links={"home": "https://example.com"}, text={"link.home": "Home", "looking": "Searching..."})
+    with pytest.raises(Exception) as e:
+        w.edit(text={"packs.headng": "typo"})
+    assert "packs.headng" in str(e.value)
+    assert products.text_errors({"text": {"contents.characters": "Fighters"},
+                                 "packs": [{"contents": {"characters": ["A"]}}]}) == []
+
+
+def test_locate_remembers_the_folder(no_game, monkeypatch, tmp_path):
+    w = no_game
+    game = tmp_path / "Unusual" / "Target"
+    game.mkdir(parents=True)
+    (game / "game.exe").write_bytes(b"exe")
+    picks = iter([str(tmp_path), str(game)])
+    monkeypatch.setattr(window.dialogs, "pick_folder", lambda title: next(picks))
+    r = Running(w)
+    try:
+        out = r.call("locate", "tgt")
+        assert out["ok"] is False and "isn't Target Game's folder" in out["error"], "a folder without the exe"
+        out = r.call("locate", "tgt")
+        assert out["ok"] and out["located"]["found"], out
+        st = r.call("status")
+        assert st["game"]["found"] and st["game"]["path"] == str(game) and st["game"]["via"] == "picked"
+        assert st["games"]["tgt"]["locate"] is False, "a found game shows no Locate..."
+        assert r.call("locate", "nope") is None
+    finally:
+        r.close()
+
+
+def test_page_with_the_game_found(world):
+    """The page drawn with the game, REFramework and a pack's source game found: the rows a player installs from."""
+    if not window.edge():
+        pytest.skip("no Edge on this PC")
+    from nsm_installer import engine
+    w = world
+    w.reframework()
+    engine.locate(w.product, "tgt", w.game)
+    engine.locate(w.product, "src1", w.src1)
+    r = Running(w)
+    try:
+        shown = window.self_check(r.api, r.url, timeout=60)
+    finally:
+        r.close()
+    text = shown["text"]
+    assert "Found" in text and str(w.game) in text and "Pack One" in text and "Pack Two" in text, shown
+    assert "Source Two isn't installed on this PC" in text and "REFramework" in text, shown
+    assert shown["enabled"].count("Locate...") == 1 and "checkbox" in shown["enabled"], shown
+    assert "Remove everything" in shown["enabled"], shown

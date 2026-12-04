@@ -20,3 +20,4 @@ One note per decision, with the options rejected and why. Cite as DESIGN #n.
 | [14](014-finding-games.md) | A game is found by a folder given, the remembered pick, Steam, Epic, then the product's folders. |
 | [15](015-build-step-runner.md) | The build-step runner is REmix's pack_build as data: a step's reads declared and reported (`@@nsm read`, REmix's tracer), its writes what changed in the build, only stale steps rerun, one at a time, into a build folder on the game's drive. |
 | [16](016-changelog-is-the-release-notes.md) | A package's `CHANGELOG.md` section is its release notes; a tag workflow checks and publishes it; `nsm-pins` reads tags by `git ls-remote` and notes from GitHub at the tag. |
+| [17](017-the-window.md) | The window is REmix's, moved: one page and server for every mod, branded by the product file (`text`, `theme`, `links`, `credits`); with no target game it opens with Locate... only and refuses every write. |

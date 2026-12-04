@@ -1,0 +1,157 @@
+"""The packaged installer's entry point (<Mod>.exe, DESIGN #4): Python's own embeddable package, its signed pythonw.exe
+renamed to the mod's name, with sitecustomize.py (nsm_installer/packaged/) handing every start to this module. Moved
+from REmix's tools/release/app.py (REmix main 8dc7f3cf); the product file in app/ beside the exe names the mod.
+
+    <Mod>.exe                                   # double-clicked: the installer window (nsm_installer.window)
+    <Mod>.exe status | install ... | uninstall ...     # the engine's command line (nsm-install), same options: output
+                                                       # goes to the terminal it was started from, or to pipes
+    <Mod>.exe run <script.py> [args]            # one of the mod's scripts (a build step, DESIGN #2), relative to app/
+
+A first argument starting with "-" is Python's own option (read before sitecustomize), so no command starts with one.
+The exe has no console of its own: started from a terminal it writes to that one; every program it starts gets no
+console window either (a flashing terminal "looks extremely sketchy", SJ, REmix #428); a start that fails shows one
+message box and leaves the details in %LOCALAPPDATA%/<dataFolder>/<exe>-error.txt.
+"""
+import ctypes
+import json
+import os
+import runpy
+import sys
+from pathlib import Path
+
+
+def app_root():
+    """app/ beside the exe (packaged: the product file and the mod's files), else the current folder."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "app"
+    return Path.cwd()
+
+
+def run(script, args):
+    sys.argv = [str(script)] + list(args)
+    sys.path.insert(0, str(Path(script).parent))
+    try:
+        runpy.run_path(str(script), run_name="__main__")
+    except SystemExit as e:
+        code = e.code
+        if isinstance(code, str):
+            print(code, file=sys.stderr)
+            return 1
+        return code or 0
+    return 0
+
+
+def attach_console():
+    """The exe has no console: with no pipes given (typed in a terminal), write to the terminal it was started from.
+    Started from Explorer there is none, and output is dropped."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return          # pipes from the window or a test: use them
+    if os.name == "nt" and ctypes.windll.kernel32.AttachConsole(-1):        # ATTACH_PARENT_PROCESS
+        out = open("CONOUT$", "w", encoding="utf-8", errors="replace", buffering=1)
+        sys.stdout = sys.stdout or out
+        sys.stderr = sys.stderr or out
+    else:
+        sys.stdout = sys.stdout or open(os.devnull, "w")
+        sys.stderr = sys.stderr or open(os.devnull, "w")
+
+
+def no_console_windows():
+    """With no console of our own (the window, or a step it runs), every program we start that wants a console would
+    open a visible one for a moment: give them none (REmix #428)."""
+    if os.name != "nt" or ctypes.windll.kernel32.GetConsoleWindow():
+        return
+    import subprocess
+    no_window = subprocess.CREATE_NO_WINDOW
+    init = subprocess.Popen.__init__
+
+    def popen(self, *a, creationflags=0, **k):
+        init(self, *a, creationflags=creationflags | no_window, **k)
+    subprocess.Popen.__init__ = popen
+
+
+def full_speed():
+    """Every process of the exe (the window, the installer, each build step) opts out of Windows' power throttling:
+    double-clicked from Explorer, a windowless program ran in Windows 11's efficiency mode, ~2.3x slower (REmix
+    #1917)."""
+    if os.name != "nt":
+        return
+    try:
+        class Throttle(ctypes.Structure):
+            _fields_ = [("Version", ctypes.c_uint32), ("ControlMask", ctypes.c_uint32), ("StateMask", ctypes.c_uint32)]
+        k32 = ctypes.windll.kernel32
+        k32.GetCurrentProcess.restype = ctypes.c_void_p
+        k32.SetProcessInformation.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+        t = Throttle(1, 0x1, 0x0)       # control EXECUTION_SPEED, state off
+        k32.SetProcessInformation(k32.GetCurrentProcess(), 4, ctypes.byref(t), ctypes.sizeof(t))
+    except (OSError, AttributeError):
+        pass
+
+
+def main(args=None):
+    root = app_root()
+    args = sys.argv[1:] if args is None else args
+    if args:
+        attach_console()
+    no_console_windows()
+    full_speed()
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
+        except (AttributeError, ValueError):
+            pass
+    if (root / "nsm-product.json").is_file():
+        os.environ.setdefault("NSM_PRODUCT", str(root / "nsm-product.json"))
+    if args[:1] == ["run"]:
+        if len(args) < 2:
+            print(f"usage: {Path(sys.executable).name} run <script.py> [args]", file=sys.stderr)
+            return 2
+        script = Path(args[1])
+        return run(script if script.is_absolute() else root / script, args[2:])
+    if args:
+        from nsm_installer import cli
+        return cli.main(args)
+    from nsm_installer import window
+    return window.main([])
+
+
+def error_file():
+    """Where a failed start leaves its traceback: %LOCALAPPDATA%/<the product's dataFolder or id>/<exe>-error.txt."""
+    folder = "nsm"
+    try:
+        d = json.loads((app_root() / "nsm-product.json").read_text(encoding="utf-8"))
+        folder = d.get("dataFolder") or d.get("id") or folder
+    except (OSError, ValueError, AttributeError):
+        pass
+    return (Path(os.environ.get("LOCALAPPDATA") or Path.home()) / folder
+            / f"{Path(sys.executable).stem}-error.txt")
+
+
+def start():
+    """main() for the packaged exe: a start that fails says so once, in a box of ours."""
+    try:
+        code = main()
+    except BaseException as e:
+        if isinstance(e, SystemExit):
+            raise
+        import traceback
+        text = traceback.format_exc()
+        if sys.stderr:
+            print(text, file=sys.stderr, end="")
+        elif getattr(sys, "frozen", False) and os.name == "nt":
+            # the window failed to start: with no console the player would see nothing at all (REmix #1070)
+            log = error_file()
+            try:
+                log.parent.mkdir(parents=True, exist_ok=True)
+                log.write_text(text, encoding="utf-8")
+            except OSError:
+                log = None
+            name = Path(sys.executable).stem
+            ctypes.windll.user32.MessageBoxW(
+                None, f"{name} could not start.\n\n" + text.strip().splitlines()[-1]
+                + (f"\n\nThe details are in {log}" if log else ""), name, 0x10)
+        code = 1
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    start()
