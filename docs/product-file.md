@@ -28,7 +28,7 @@ any part of a name, `?` one character, case-insensitive.
 | `shared` | `{"pattern", "what"}`: files only this mod may write; status names another writer's copy (DESIGN #13). |
 | `neverLoose` | `{"pattern", "why"}`: files that must never be loose in the game; no unit may install one, status flags one. |
 | `links` | The window's links, opened in the player's browser, by key (`releases`, `issues`, ...); a link's label is `text["link.<key>"]` (DESIGN #17). |
-| `theme` | The window's look: `accent`, `accentText` (links, the bar's end), `background` (`#rrggbb`), `logo` (a picture beside the product file). Default: REmix's dark, red look. |
+| `theme` | The window's look: `accent`, `accentText` (links, the bar's end), `background` (`#rrggbb`), `logo` (a picture beside the product file), `title` (`{"text", "accent"}`: the header's text, default `name`, and the part of it drawn in `accentText`, as REmix's `{"text": "REmix", "accent": "mix"}`). Default: REmix's dark, red look. |
 | `text` | The window's string table: any key of [`window/text.json`](../packages/nsm-installer/src/nsm_installer/window/text.json) (English defaults; `{name}`, `{game}`, ... filled in), `link.<key>`, `contents.<kind>`. Another key is refused. |
 | `credits` | Third-party code and tools, the window's Credits screen: `name`, `license`, `what`, `url`, `notice` (a file beside the product file). |
 | `package` | How `nsm-package` makes the player's zip (DESIGN #18): `exe`, `files`, `inHouse`, `onlyUsed`, `packFiles`, `requirements`, `installer`, `check`, `add`, `keepNotes`, `privateWords`, `binaries`, `notice`, `export`. [Packaging](packaging.md). Not shipped: the zip's product file has none. |

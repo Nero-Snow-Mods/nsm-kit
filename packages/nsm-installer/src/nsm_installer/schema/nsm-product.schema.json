@@ -51,7 +51,7 @@
   },
   "theme": {
    "type": "object",
-   "description": "The window's look (window issue #3): accent colours, logo. Default: REmix's.",
+   "description": "The window's look (window issue #3): accent colours, logo, title. Default: REmix's.",
    "additionalProperties": false,
    "properties": {
     "accent": {
@@ -65,6 +65,24 @@
     },
     "logo": {
      "$ref": "#/$defs/path"
+    },
+    "title": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "text"
+     ],
+     "description": "The window's header (issue #20): its text (default: name) and the part of it drawn in accentText (its last occurrence), as REmix's \"RE\" white and \"mix\" red.",
+     "properties": {
+      "text": {
+       "type": "string",
+       "minLength": 1
+      },
+      "accent": {
+       "type": "string",
+       "minLength": 1
+      }
+     }
     }
    }
   },

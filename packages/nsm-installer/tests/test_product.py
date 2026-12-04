@@ -97,3 +97,14 @@ def test_validator_command(tmp_path, capsys):
 def test_versions():
     assert products.newer("1.10.0", "1.9.9") and products.newer("2.0.0", "2.0.0-beta.1")
     assert not products.newer("1.0.0", "1.0.0") and not products.newer("1.0.0-rc.1", "1.0.0")
+
+
+def test_a_title_accent_must_be_part_of_its_text():
+    """theme.title.accent is drawn inside theme.title.text (issue #20): one that isn't there is refused."""
+    doc = json.loads(next(p for p in EXAMPLES if p.parent.name == "remix").read_text(encoding="utf-8"))
+    ok = copy.deepcopy(doc)
+    ok.setdefault("theme", {})["title"] = {"text": "REmix", "accent": "mix"}
+    assert products.check(ok) == []
+    bad = copy.deepcopy(doc)
+    bad.setdefault("theme", {})["title"] = {"text": "REmix", "accent": "MIX"}
+    assert any("theme.title" in e for e in products.check(bad))
