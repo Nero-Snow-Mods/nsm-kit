@@ -88,8 +88,10 @@ class Game:
     def verify(self, record, quick=False):
         """{"missing": [...], "changed": [...]} for a record's files (quick: by size only). A file whose size and mtime
         are still the ones its install recorded is unchanged without reading it (REmix DESIGN #114); a file still hard
-        linked to its build file is the build's own (REmix DESIGN #76)."""
-        missing, changed = [], []
+        linked to its build file is the build's own (REmix DESIGN #76). A changed file of an ifAbsent item is "handedOver",
+        not "changed": another mod's copy of a shared third-party piece now, which this product leaves alone (#28)."""
+        missing, changed, handed = [], [], []
+        unit = self.product.unit(record.get("unit"))
         build = Path(record["from"]["build"]) if record.get("linked") and record.get("from", {}).get("build") else None
         for f in record["files"]:
             path = self.root / f["path"]
@@ -103,8 +105,8 @@ class Game:
             elif build and F.linked_to(path, build / f["path"]):
                 continue
             elif st.st_size != f["size"] or (not quick and F.sha256(path) != f["sha256"]):
-                changed.append(f["path"])
-        return {"missing": missing, "changed": changed}
+                (handed if unit is not None and unit.if_absent(f["path"]) else changed).append(f["path"])
+        return {"missing": missing, "changed": changed, "handedOver": handed}
 
     def claimed(self):
         """{path: unit} of every file this product's records list."""

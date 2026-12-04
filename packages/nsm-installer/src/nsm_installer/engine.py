@@ -175,7 +175,7 @@ def _install_unit(game, unit, plan, origin, log, link, meter, cancel, old, dev):
     kept = _kept(game, old, sources, link, origin)
     restore = sorted(({r for r in (old or {}).get("restore", []) if r in sources} | set(plan["foreign"])))
     if old:     # files the unit no longer has: removed (their safety copies put back), then emptied folders
-        gone = [e["path"] for e in old["files"] if e["path"] not in sources]
+        gone = [e["path"] for e in old["files"] if e["path"] not in sources and e["path"] not in plan.get("leftAlone", [])]
         for rel in gone:
             (game.root / rel).unlink(missing_ok=True)
             _restore(game, unit.id, rel)
@@ -379,7 +379,14 @@ def _build_and_install(product, game, build, todo, builds, ctxs, present, found,
                                        f"({loose[0][1]}). Nothing was written.", files=[r for r, _ in loose])
         old = present.get(unit.id)
         mine = {f["path"] for f in old["files"]} if old else set()
-        changed = game.verify(old)["changed"] if old else []
+        check = game.verify(old) if old else {"changed": [], "handedOver": []}
+        changed = check["changed"]
+        # ifAbsent files (#28): another copy there (anyone's, or one of ours another mod has changed since) stays
+        left = sorted(rel for rel in srcs if unit.if_absent(rel) and (rel in check["handedOver"] or (
+            rel not in mine and (rel in claimed or (game.root / rel).exists()))))
+        if left:
+            srcs = {rel: s for rel, s in srcs.items() if rel not in left}
+            log(f"{unit.id}: {len(left)} files already in the game, left alone (e.g. {left[0]})")
         theirs = [rel for rel in srcs if rel in claimed]
         foreign = [rel for rel in srcs if rel not in mine and rel not in claimed and (game.root / rel).exists()]
         if theirs:
@@ -387,7 +394,7 @@ def _build_and_install(product, game, build, todo, builds, ctxs, present, found,
         elif (changed or foreign) and not force:
             conflicts[unit.id] = {k: v for k, v in (("changed", changed), ("notOurs", foreign)) if v}
         plan[unit.id] = {"unit": unit, "sources": srcs, "reinstall": old is not None, "changed": changed,
-                         "foreign": foreign, "source": found.get(unit.id)}
+                         "foreign": foreign, "leftAlone": left, "source": found.get(unit.id)}
     if conflicts:
         lines = [f"{u}: {', '.join(f'{len(v)} {k}' for k, v in c.items())} (e.g. {next(iter(c.values()))[0]})"
                  for u, c in conflicts.items()]
@@ -400,6 +407,7 @@ def _build_and_install(product, game, build, todo, builds, ctxs, present, found,
               "builds": {u: st["why"] for u, st in builds.items()},
               "units": [{"unit": uid, "title": p["unit"].title, "files": len(p["sources"]), "reinstall": p["reinstall"],
                          "overwrites": len(p["changed"]) + len(p["foreign"]), "safetyCopies": len(p["foreign"]),
+                         **({"leftAlone": p["leftAlone"]} if p["leftAlone"] else {}),
                          **({"source": str(p["source"])} if p["source"] else {})} for uid, p in plan.items()]}
     if dry_run:
         return report
@@ -615,6 +623,7 @@ def uninstall(product, units, *, game_dir=None, force=False, keep_changed=False,
         done, made = set(), set()
         for uid in order:
             keep = set(changed.get(uid, [])) if keep_changed and not force else set()
+            keep |= set(checks[uid]["handedOver"])      # another mod's copy of an ifAbsent file now (#28)
             log(f"{uid}: removing {len(present[uid]['files'])} files" + (f", keeping {len(keep)} changed" if keep else ""))
             done.add(uid)
             r = _uninstall_unit(game, uid, present[uid], keep, {u: m for u, m in present.items() if u not in done})
@@ -935,6 +944,12 @@ def _unit_status(game, u, m, quick, problems):
         u.update({"complete": m.get("state") == "installed", "version": m.get("productVersion"),
                   "buildId": m.get("buildId"), "installedAt": m.get("installedAt"), "files": len(m["files"]),
                   "missing": check["missing"], "changed": check["changed"], "safetyCopies": m.get("restore", [])})
+        unit = game.product.unit(u["unit"])
+        mine = {f["path"] for f in m["files"]}
+        left = sorted(check["handedOver"] + [rel for rel in (unit.files(None) if unit else {}) if unit.if_absent(rel)
+                                             and rel not in mine and (game.root / rel).exists()])
+        if left:
+            u["leftAlone"] = left           # ifAbsent files another copy of is in the game (#28)
         if not u["complete"]:
             problems.append(f"{u['unit']}: an install did not finish; install it again or uninstall it")
         if check["missing"] or check["changed"]:

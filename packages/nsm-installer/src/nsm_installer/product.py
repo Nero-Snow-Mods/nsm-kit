@@ -201,6 +201,17 @@ class Unit:
                     out[f"{s['to'].rstrip('/')}/{rel}"] = (path, False)
         return dict(sorted(out.items()))
 
+    def if_absent(self, rel):
+        """Whether rel comes from a shipped files item with ifAbsent (issue #28): a third-party piece other mods also
+        ship, installed only where nothing is, and left alone once another copy is there."""
+        for s in self.specs:
+            if s.get("ifAbsent") and "from" in s:
+                to = s["to"].rstrip("/") + "/"
+                if rel.startswith(to) and (not s.get("include") or any(F.matches(p, rel[len(to):])
+                                                                        for p in s["include"])):
+                    return True
+        return False
+
     def files(self, build):
         """{path in the game: the file to install}."""
         return {rel: p for rel, (p, _) in self.sources(build).items()}

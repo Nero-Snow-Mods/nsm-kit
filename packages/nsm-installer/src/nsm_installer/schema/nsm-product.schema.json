@@ -567,6 +567,10 @@
         "$ref": "#/$defs/pattern"
        }
       },
+      "ifAbsent": {
+       "type": "boolean",
+       "description": "A third-party piece other mods also ship (issue #28): installed only where nothing is at its path; a copy already there, or one another mod changed since ours went in, is left alone and isn't ours."
+      },
       "note": {
        "type": "string"
       }
