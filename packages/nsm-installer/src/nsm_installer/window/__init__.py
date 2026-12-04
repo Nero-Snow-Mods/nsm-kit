@@ -183,7 +183,8 @@ class Api:
         d = p.d if p else {}
         theme = {**THEME, **{k: v for k, v in (d.get("theme") or {}).items() if k in THEME}}
         logo = (d.get("theme") or {}).get("logo")
-        return {"name": self.name, "version": p.version if p else None, "error": self.error, "zipTemp": in_zip_temp(),
+        title = (d.get("theme") or {}).get("title") or {}
+        return {"name": self.name, "title": {"text": title.get("text") or self.name, "accent": title.get("accent")}, "version": p.version if p else None, "error": self.error, "zipTemp": in_zip_temp(),
                 "frozen": frozen(), "theme": theme, "logo": data_url(p.root / logo) if p and logo else None,
                 "links": sorted(d.get("links") or {}), "text": self.text, "org": ORG,
                 "credits": [{k: c.get(k) for k in ("name", "what", "license", "url")} | {"notice": bool(c.get("notice"))}

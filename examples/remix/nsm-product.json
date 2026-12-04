@@ -9,7 +9,7 @@
   "releases": "https://github.com/Nero-Snow-Mods/REmix/releases",
   "issues": "https://github.com/Nero-Snow-Mods/REmix/issues"
  },
- "theme": {"accent": "#c8102e"},
+ "theme": {"accent": "#c8102e", "title": {"text": "REmix", "accent": "mix"}},
  "games": {
   "re4": {"name": "Resident Evil 4 (2023)", "exe": "re4.exe", "steamAppId": 2050650,
           "storeUrl": "https://store.steampowered.com/app/2050650/"},

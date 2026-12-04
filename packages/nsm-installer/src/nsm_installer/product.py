@@ -40,6 +40,10 @@ def rule_errors(doc):
     games = doc.get("games", {})
     if doc.get("target") not in games:
         out.append(f"target {doc.get('target')!r} is not one of games ({', '.join(games)})")
+    title = (doc.get("theme") or {}).get("title")
+    if isinstance(title, dict) and isinstance(title.get("accent"), str) and isinstance(title.get("text"), str) \
+            and title["accent"] not in title["text"]:
+        out.append(f"theme.title: accent {title['accent']!r} is not part of its text {title['text']!r}")
     units = [doc.get("core", {})] + list(doc.get("packs", []))
     ids = [u.get("id") for u in units]
     for i in sorted({i for i in ids if ids.count(i) > 1}):

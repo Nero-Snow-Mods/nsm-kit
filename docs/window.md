@@ -12,6 +12,7 @@ nsm-window --check out.json                               # draw it in headless 
 ```
 
 ## What it shows
+- **The header**: the logo, `theme.title`'s text (default `name`) with its `accent` part in the accent colour, the version.
 - **The game**: Steam's picture from this PC's Steam cache (never shipped), the folder, Found / Running. Not on this PC:
   the title, a placeholder for the picture, "isn't installed on this PC" and **Locate...**, the only thing that can be
   pressed; nothing installs until the game is found. Locate... is `nsm-install locate`, remembered for later starts.
