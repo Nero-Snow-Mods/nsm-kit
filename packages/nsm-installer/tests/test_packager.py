@@ -405,3 +405,13 @@ def test_whole_package(mod, tmp_path):
     assert packager.smoke(tmp_path / "dist/DemoMod", "DemoMod") == []
     r = subprocess.run([str(exe), "run", "tools/build/step_a.py"], capture_output=True, text=True, timeout=120)
     assert r.returncode == 0 and r.stdout.strip() == "1", r.stdout + r.stderr
+    # #39: only the package's own folders, never the player's user site-packages or the top folder; `run` puts the
+    # script's own folder first, as Python does for a script
+    pkg = tmp_path / "dist/DemoMod"
+    (pkg / "files/app/tools/build/paths.py").write_text("import json, sys\nprint(json.dumps(sys.path))\n",
+                                                        encoding="utf-8")
+    r = subprocess.run([str(exe), "run", "tools/build/paths.py"], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    got = [os.path.normcase(os.path.abspath(p)) for p in json.loads(r.stdout)]
+    want = [pkg / "files/app/tools/build", pkg / f"files/python/{short}.zip", pkg / "files/python", pkg / "files/lib"]
+    assert got == [os.path.normcase(str(p)) for p in want], got

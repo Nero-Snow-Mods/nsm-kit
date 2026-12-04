@@ -14,6 +14,13 @@ _here = os.path.dirname(sys.executable)
 if (not os.path.basename(sys.executable).lower().startswith("python")
         and os.path.isfile(os.path.join(_here, "files", "app", "nsm-product.json"))):
     sys.frozen = True           # what our code checks for "the packaged app" (as under PyInstaller, REmix #1898)
+    # Only the package's own folders (#39): site has already added the player's user site-packages
+    # (%APPDATA%\Python\Python3XY\site-packages, which the ._pth can't turn off), where their own numpy or Pillow
+    # would be found before ours in files/lib. Whatever isn't under files/ goes, and site adds nothing more.
+    import site
+    site.ENABLE_USER_SITE = False
+    _files = os.path.normcase(os.path.join(_here, "files")) + os.sep
+    sys.path[:] = [p for p in sys.path if os.path.normcase(os.path.abspath(p)).startswith(_files)]
     sys.argv = [sys.executable] + sys.orig_argv[1:]
     code = 1
     try:
