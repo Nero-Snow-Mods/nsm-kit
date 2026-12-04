@@ -339,7 +339,9 @@ function render() {
 // browser, and the installer puts it in from the download made there (found in Downloads, or picked)
 function rfRow(rf, rfs, gv) {
   const r = rfr && rfr.ok ? rfr.reframework : null, got = r && r.found, b = rfs.build;
-  const build = b ? [b.tag, b.date && t("reframework.built", {date: b.date}), b.commit && b.commit.slice(0, 7)].filter(Boolean).join(", ")
+  // a release by its tag, any other build as a nightly with its date and commit: a nightly's own Tag: is stale (#27)
+  const build = b ? [b.release || t("reframework.nightly"), b.date && t("reframework.built", {date: b.date}),
+                     !b.release && b.commit && b.commit.slice(0, 7)].filter(Boolean).join(", ")
                   : t("reframework.versionUnknown");
   const v = {...gv, asset: rfs.asset, file: rfs.missing?.[0] || "dinput8.dll", build, min: rfs.minBuild};
   const info = `<span class="tip"><span class="i" tabindex="0">i</span><span class="pop"><div>${te("reframework.info", v)}</div></span></span>`;

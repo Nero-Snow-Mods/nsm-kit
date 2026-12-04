@@ -41,6 +41,7 @@ import threading
 import time
 
 from nsm_installer import engine, product as products, reframework as rf
+from nsm_installer.game import reframework_name
 from nsm_installer.meter import Meter
 from nsm_installer.errors import CANCELLED, FAILED, OK, USAGE, InstallError
 
@@ -77,7 +78,7 @@ def human_status(s):
           + ("; the game is running" if g["running"] else ""))
     if r := s.get("reframework"):
         print("REFramework: " + ("yes" if r["installed"] else "MISSING (" + ", ".join(r["missing"]) + ")")
-              + (f", built {r['build']['date']}" if r.get("build") and r["build"].get("date") else "")
+              + (f", {reframework_name(r['build'])}" if r.get("build") else "")
               + (" (too old)" if r["tooOld"] else ""))
     for u in s["units"]:
         line = f"  {u['unit']:<8} {u['title']}: "
@@ -236,9 +237,9 @@ def main(argv=None):
     elif a.cmd == "reframework":
         r = out["reframework"]
         have = r.get("build") or r.get("installed") or {}
-        now = f"{have.get('tag') or '?'} built {have['date']}" if have.get("date") else "none"
+        now = reframework_name(have)
         got = r.get("found") or {}
-        offer = f"; found {got['path']} (built {got['build'].get('date')})" if got else ""
+        offer = f"; found {got['path']} ({reframework_name(got['build'])})" if got else ""
         print(f"REFramework: {now}{offer}: "
               + {"installed": "installed" if r["changed"] else "in place", "missing": "missing",
                  "older": "older than the download, an update is offered", "same": "the same as the download",

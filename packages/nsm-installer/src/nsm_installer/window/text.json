@@ -45,6 +45,7 @@
  "install.noGame": "Nothing can be installed until {game} is found on this PC.",
  "reframework.ok": "The mod loader {name} runs on. {build}.",
  "reframework.built": "built {date}",
+ "reframework.nightly": "Nightly build",
  "reframework.versionUnknown": "Version unknown",
  "reframework.newer": "It's newer than yours.",
  "reframework.found": "Found in your Downloads: {file}, built {date}.",

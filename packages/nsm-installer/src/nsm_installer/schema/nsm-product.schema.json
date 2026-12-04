@@ -153,7 +153,7 @@
     "asset": {
      "type": "string",
      "pattern": "^[^/\\\\]+\\.zip$",
-     "description": "The release zip's name for this game (RE4.zip, DMC5.zip)."
+     "description": "The zip the player downloads: a stable release's per-game zip (RE4.zip, DMC5.zip), or a nightly's REFramework.zip (one for every game)."
     },
     "file": {
      "type": "string",

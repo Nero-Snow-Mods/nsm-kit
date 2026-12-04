@@ -57,7 +57,7 @@ def test_build_read_from_the_dll_and_minimum(world):
     (w.game / "dinput8.dll").write_bytes(blob)
     g = G.Game(w.game, w.product)
     assert g.reframework_build() == {"tag": "v1.5.9.1", "commit": "2f759483f498f9aeb92e79b7a22f20233d429b02",
-                                     "branch": "master", "time": "19:06", "date": "2026-03-11"}
+                                     "branch": "master", "time": "19:06", "date": "2026-03-11", "release": None}
     s = w.status()
     assert s["reframework"]["build"]["date"] == "2026-03-11" and not s["reframework"]["tooOld"]
     w.edit(reframework={**w.product.d["reframework"], "minBuild": "2026-04-01"})
@@ -71,6 +71,23 @@ def test_build_read_from_the_dll_and_minimum(world):
     w.edit(reframework={**w.product.d["reframework"], "minBuild": "2026-03-11"})
     (w.game / "dinput8.dll").write_bytes(blob)
     assert G.Game(w.game, w.product).reframework_too_old() is None
+
+
+def test_a_nightly_shown_by_its_date_and_commit(world, capsys):
+    """#27: a nightly's DLL says the last release's tag (v1.5.9.1) though built since; v1.5.9.1's own build says v1.5.9.
+    A build is named by its commit: a release's commit is that release, any other a nightly with its date and commit."""
+    w = world
+    nightly = G.reframework_build_of(dll("2026-12-03", tag="v1.5.9.1", commit="898a2848404dd38e103099e07f9bd23300672d5d"))
+    assert nightly["release"] is None
+    assert G.reframework_name(nightly) == "nightly, built 2026-12-03, 898a284"
+    release = G.reframework_build_of(dll("2025-03-05", tag="v1.5.9", commit="5bae4701396248a776c1de19f5be9552022295d5"))
+    assert release["release"] == "v1.5.9.1" and G.reframework_name(release) == "v1.5.9.1, built 2025-03-05"
+    assert G.reframework_name(None) == "none"
+    (w.game / "dinput8.dll").write_bytes(dll("2026-12-03", tag="v1.5.9.1", commit="898a2848404dd38e103099e07f9bd23300672d5d"))
+    from nsm_installer import cli
+    cli.main(["status", "--product", str(w.mod / "nsm-product.json"), "--game-dir", str(w.game)])
+    out = capsys.readouterr().out
+    assert "REFramework: yes, nightly, built 2026-12-03, 898a284" in out and "v1.5.9.1" not in out, out
 
 
 def test_a_product_without_reframework(world):

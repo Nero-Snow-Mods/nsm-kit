@@ -1,6 +1,7 @@
 """REFramework installed from the player's own download (DESIGN #4; REmix DESIGN #284): the installer never goes online.
-The window opens REFramework's release page in the browser; the player downloads the game's zip there (the product's
-reframework.asset: RE4.zip, DMC5.zip) and the installer writes from it only the one file (dinput8.dll) into the game.
+The window opens REFramework's release page in the browser; the player downloads the product's reframework.asset there
+(a stable release's per-game zip, RE4.zip or DMC5.zip; a nightly's REFramework.zip, one zip for every game since the
+monolithic build, #27) and the installer writes from it only the one file (dinput8.dll) into the game.
 A recent copy in Downloads is found and offered. Never a downgrade, never over a dinput8.dll that isn't REFramework;
 the old one is kept as <file>.bak. Moved from REmix's remix_install/reframework.py (REmix main 8dc7f3cf)."""
 import os
@@ -10,7 +11,7 @@ from pathlib import Path
 
 from nsm_installer import games
 from nsm_installer.errors import BUSY, CONFLICT, FAILED, MISSING, USAGE, InstallError
-from nsm_installer.game import Lock, reframework_build_of
+from nsm_installer.game import Lock, reframework_build_of, reframework_name
 
 RECENT_DAYS = 30            # a download older than this isn't offered on its own (the player can still pick it)
 MAX_ZIP = 200 << 20         # REFramework's zips are ~30 MB; anything far bigger isn't one
@@ -142,7 +143,7 @@ def reframework(product, path=None, *, game_dir=None, check=False, folder=None, 
             tmp.unlink(missing_ok=True)
             raise InstallError(FAILED, f"couldn't write {dll} ({e}). If an antivirus blocked it, allow the file and "
                                        "try again.") from None
-    log(f"REFramework {got.get('tag') or ''} built {got.get('date')} installed from {Path(path).name}: {dll}"
+    log(f"REFramework ({reframework_name(got)}) installed from {Path(path).name}: {dll}"
         + (f" (the old one kept as {backup.name})" if backup else ""))
     report.update(changed=True, build=got, backup=str(backup) if backup else None,
                   state="installed", needed=False, offered=False)
