@@ -11,6 +11,8 @@ dependencies = []
 nsm-install = "nsm_installer.cli:main"
 nsm-product = "nsm_installer.product:main"
 nsm-pins = "nsm_installer.pins:main"
+nsm-package = "nsm_installer.packager:main"
+nsm-export = "nsm_installer.export:main"
 nsm-window = "nsm_installer.window:main"
 
 [build-system]

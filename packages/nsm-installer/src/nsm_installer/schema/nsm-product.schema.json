@@ -304,6 +304,160 @@
   },
   "notes": {
    "type": "string"
+  },
+  "package": {
+   "type": "object",
+   "required": [
+    "files"
+   ],
+   "additionalProperties": false,
+   "description": "How nsm-package makes the player's portable zip (DESIGN #4, #18; docs/packaging.md). Paths are relative to the product file's folder, which is app/ in the package.",
+   "properties": {
+    "exe": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+     "description": "The exe's name, without .exe (pythonw.exe renamed). Default: dataFolder, else id. Never python...: sitecustomize.py tells a packaged start by it."
+    },
+    "zip": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+     "description": "dist/<zip>/ and dist/<zip>-<version>.zip. Default: exe."
+    },
+    "files": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/path"
+     },
+     "minItems": 1,
+     "description": "What app/ holds besides the product file: files, and folders whole (less __pycache__, .git)."
+    },
+    "inHouse": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/pattern"
+     },
+     "description": "Never shipped, whatever files says: docs, READMEs, tests, design notes (REmix DESIGN #180)."
+    },
+    "onlyUsed": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/path"
+     },
+     "description": "Folders whose .py files (directly in them) ship only when a shipped unit's step runs one or shipped Python imports it: a dev pack's step script stays out."
+    },
+    "packFiles": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/pattern"
+     },
+     "description": "A pack's own files, {unit} its id: left out with a dev pack (released false)."
+    },
+    "requirements": {
+     "$ref": "#/$defs/path",
+     "description": "A requirements file of what lib/ holds besides nsm-installer: installed as the wheels for the packaging Python on 64-bit Windows. Each must be in credits."
+    },
+    "installer": {
+     "$ref": "#/$defs/path",
+     "description": "The requirements file holding the nsm-installer pin, which is what ships and what the release gate checks (nsm-pins). Default: requirements.txt."
+    },
+    "check": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string"
+      }
+     },
+     "description": "Command lines run before packaging ({python}, {product}): the mod's checks that its tools are the official ones, its helpers built. A non-zero exit stops it."
+    },
+    "add": {
+     "type": "array",
+     "description": "Third-party tools and their notices, copied as they are (never stripped) into app/<to>.",
+     "items": {
+      "type": "object",
+      "required": [
+       "from",
+       "to",
+       "credit"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "from": {
+        "$ref": "#/$defs/path",
+        "description": "A folder (a tool's cached download, its notices in the repo)."
+       },
+       "to": {
+        "$ref": "#/$defs/path",
+        "description": "Where in app/: where the mod's code looks for it."
+       },
+       "include": {
+        "type": "array",
+        "items": {
+         "$ref": "#/$defs/pattern"
+        },
+        "minItems": 1,
+        "description": "Its files (default every file); a name without wildcards must be there."
+       },
+       "credit": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Its entry in credits (by name)."
+       },
+       "note": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "keepNotes": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/pattern"
+     },
+     "description": "Our files whose comments and note cells are data and stay (a schema read by its `about`)."
+    },
+    "privateWords": {
+     "$ref": "#/$defs/path",
+     "description": "An in-house JSON file {words, people, paths}: names and paths that must never ship (docs/packaging.md). Never shipped itself; missing = none."
+    },
+    "binaries": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/pattern"
+     },
+     "description": "Our own built binaries in app/ (DLLs), scanned for user folder paths."
+    },
+    "notice": {
+     "$ref": "#/$defs/path",
+     "description": "A text file: the top of THIRD-PARTY-NOTICES.txt (who made the mod, its licence, not affiliated with ...)."
+    },
+    "export": {
+     "type": "object",
+     "additionalProperties": false,
+     "description": "nsm-export: the mod's public code repo (docs/packaging.md).",
+     "properties": {
+      "files": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/path"
+       },
+       "description": "What builds the package, on top of what it ships (sources of built helpers, notices, tool getters)."
+      },
+      "public": {
+       "$ref": "#/$defs/path",
+       "description": "A folder of the public repo's own top-level files (README, workflows), copied as they are."
+      },
+      "keepComments": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/pattern"
+       },
+       "description": "Files whose comments stay (C sources), less asides naming people or the private notes."
+      }
+     }
+    }
+   }
   }
  },
  "$defs": {

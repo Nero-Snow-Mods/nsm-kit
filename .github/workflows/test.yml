@@ -17,3 +17,6 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: uv sync --all-packages
       - run: uv run pytest
+        env:
+          # the whole package (online: python.org's embeddable package): on the Python nsm-installer has notices for
+          NSM_PACKAGE_TEST: ${{ matrix.python == '3.14' && '1' || '' }}

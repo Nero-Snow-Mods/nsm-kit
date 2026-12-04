@@ -225,7 +225,10 @@ class Api:
 
     def install(self, units):
         """Install (and build) units, streaming progress events to the page; ends with onDone(result)."""
-        return self._no_game() or self._start(["install", *units, "--events", "--cancel-on-stdin"])
+        # packaged, built files are hard linked from the build, not copied (REmix #194: 2 MB written, not 1.4 GB); a
+        # build on another drive than the game falls back to copies, and a step never rewrites a linked file in place
+        link = ["--link"] if frozen() else []
+        return self._no_game() or self._start(["install", *units, "--events", "--cancel-on-stdin", *link])
 
     def uninstall(self, units):
         return self._no_game() or self._start(["uninstall", *units, "--json"])
@@ -508,7 +511,8 @@ def self_check(api, url, timeout=90):
     t0, browser = time.time(), edge()
     shown = {"text": "(no Edge on this PC)"}
     if browser:
-        with tempfile.TemporaryDirectory() as profile:
+        # Edge's helper processes can hold the profile a while after it is killed (CI, 2026-12-03): leave the rest
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
             proc = subprocess.Popen([browser, "--headless=new", "--disable-gpu", "--no-first-run",
                                      f"--user-data-dir={profile}", url + "&check=1"], stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)

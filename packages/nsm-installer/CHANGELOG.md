@@ -12,3 +12,6 @@ Players affected: no (first release; no mod ships it yet).
 - `nsm-pins`: compares a mod's pins with nsm-kit's tags (DESIGN #7).
 - The window, `nsm-window`, moved from REmix: theme, string table, links and credits from the product file;
   a game not installed shows Locate... and nothing installs (DESIGN #17).
+- `nsm-package` and `nsm-export`, moved from REmix: the portable zip from the product's `package` section,
+  behind the `nsm-pins` release gate; the packaged window installs with `--link`; a packaged build step's
+  `{python}` runs through `<Mod>.exe run` (DESIGN #18).

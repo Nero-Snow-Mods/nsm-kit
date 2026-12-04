@@ -75,6 +75,24 @@ def rule_errors(doc):
     for u in units:
         out += step_errors(u, u is not doc.get("core") and u.get("sourceGame") is not None)
     out += text_errors(doc)
+    out += package_errors(doc)
+    return out
+
+
+def package_errors(doc):
+    """The package section (nsm-package, DESIGN #18): an exe name sitecustomize.py won't take for Python itself, and
+    every third-party tool `add` copies credited."""
+    pkg = doc.get("package")
+    if not pkg:
+        return []
+    out = []
+    exe = pkg.get("exe") or doc.get("dataFolder") or doc.get("id") or ""
+    if exe.lower().startswith("python"):
+        out.append(f"package: the exe {exe!r} starts with 'python', which a packaged start is told from: name it after the mod")
+    credits = {c.get("name") for c in doc.get("credits", [])}
+    for a in pkg.get("add", []):
+        if a.get("credit") not in credits:
+            out.append(f"package.add {a.get('from')}: credit {a.get('credit')!r} is not in credits (CLAUDE.md rule 5)")
     return out
 
 
