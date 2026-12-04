@@ -372,13 +372,12 @@ def expected(ctx, stamp=None):
 
 def is_built(build, unit):
     """Whether any file of the unit is in the build (its built folders: a core's shipped files don't count)."""
-    return any(names for root in unit.built_roots() for _, _, names in os.walk(Path(build) / root))
+    return bool(unit.built_files(build))
 
 
 def unit_bytes(build, unit):
     """The bytes of a unit's files in the build."""
-    return sum(st.st_size for root in unit.built_roots() for p in F.walk(Path(build) / root, build).values()
-               if (st := F.file_stat(p)))
+    return sum(st.st_size for p in unit.built_files(build).values() if (st := F.file_stat(p)))
 
 
 def meter_part(ctx, st=None):
@@ -426,7 +425,7 @@ def detach(path):
 def may_write(ctx, step, rel):
     if step.get("writes"):
         return any(F.matches(p, rel) for p in step["writes"])
-    return any(rel.startswith(r.rstrip("/") + "/") for r in ctx.unit.built_roots())
+    return ctx.unit.owns_built(rel)
 
 
 def snapshot(build):
@@ -498,9 +497,11 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
     if p["full"]:
         for rel in {w for r in (read_stamp(b, unit.id) or {}).get("steps", []) for w in r.get("writes", [])}:
             remove(b, rel)
-        for root in unit.built_roots():         # a fresh copy: nothing left over from an older build
-            if (b / root).exists():
-                shutil.rmtree(F.long(b / root))
+        for part in unit.built_parts(b):        # a fresh copy: nothing left over from an older build
+            if part.is_dir():
+                shutil.rmtree(F.long(part))
+            elif part.exists():
+                part.unlink()
         recs = [{"name": step_name(s), "run": s["run"], "done": False} for s in steps]
         todo = list(range(len(steps)))
         log(f"{unit.id}: building all {len(steps)} steps ({p['full']})")
