@@ -15,7 +15,9 @@ TMP = ".nsm-tmp"        # suffix of a file being written; never left behind
 
 
 def long(p):
-    """p in Windows' extended form (no 260-character limit; REmix #759: a deep build path passed 260). Elsewhere p."""
+    """p in Windows' extended form (no 260-character limit; REmix #759: a deep build path passed 260; #34: a safety
+    copy's path in the game). Every file operation under a game or build folder goes through it: with Windows' long
+    paths off, a plain path of 260 characters or more is not found. Elsewhere p."""
     if sys.platform != "win32":
         return Path(p)
     s = os.path.abspath(os.fspath(p))
@@ -68,7 +70,7 @@ def link_hashed(src, dest):
 def linked_to(path, src):
     """Whether the installed file at path is the build's own file src (hard linked)."""
     try:
-        return os.path.samefile(path, src)
+        return os.path.samefile(long(path), long(src))
     except OSError:
         return False
 
@@ -90,13 +92,14 @@ def stat_key(path):
 
 def walk(folder, base):
     """{path relative to base, posix: Path} of every file under folder (os.walk: several times faster than rglob)."""
-    out, folder, base = {}, os.fspath(folder), os.fspath(base)
+    out, folder, base = {}, os.fspath(long(folder)), os.fspath(long(base))
     for dirpath, _, names in os.walk(folder):
         rel = os.path.relpath(dirpath, base).replace(os.sep, "/")
+        plain = dirpath[4:] if dirpath.startswith("\\\\?\\") else dirpath
         for name in names:
             if name.endswith(TMP):
                 continue
-            p = Path(dirpath, name)
+            p = Path(plain, name)
             out[f"{rel}/{name}" if rel != "." else name] = long(p) if len(str(p)) >= 260 else p
     return out
 
@@ -155,7 +158,7 @@ def remove_empty_dirs(root, rels):
     """Remove these folders (relative to root) when empty, deepest first; returns the ones removed."""
     gone = []
     for rel in sorted(set(rels), key=lambda r: -len(Path(r).parts)):
-        d = Path(root) / rel
+        d = long(Path(root) / rel)
         if d.is_dir() and not any(d.iterdir()):
             d.rmdir()
             gone.append(rel)
@@ -171,7 +174,7 @@ def prune_empty_parents(root, rels, ours):
     for rel in rels:
         d = Path(rel).parent
         while any(t == d or t in d.parents for t in tops):
-            full = Path(root) / d
+            full = long(Path(root) / d)
             if full.is_dir():
                 if any(full.iterdir()):
                     break

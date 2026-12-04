@@ -28,6 +28,10 @@ class Game:
     def record_path(self, unit):
         return self.records / f"{unit}.json"
 
+    def at(self, *rel):
+        """A path in the game in Windows' extended form, for a file operation (#34: long paths off)."""
+        return F.long(self.root.joinpath(*rel))
+
     def backup_path(self, unit, rel):
         return self.root / self.product.backups / unit / rel
 
@@ -94,7 +98,7 @@ class Game:
         unit = self.product.unit(record.get("unit"))
         build = Path(record["from"]["build"]) if record.get("linked") and record.get("from", {}).get("build") else None
         for f in record["files"]:
-            path = self.root / f["path"]
+            path = self.at(f["path"])
             st = F.file_stat(path)
             if st is None:
                 missing.append(f["path"])
