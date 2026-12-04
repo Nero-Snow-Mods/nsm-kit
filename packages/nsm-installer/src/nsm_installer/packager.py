@@ -501,12 +501,16 @@ def add_third_party(root, app, pkg, credits):
     return out
 
 
-def stray_exes(dest, exe, added):
-    """Exes other than <exe>.exe and the third-party tools `add` put in (antivirus and mod sites look at every one)."""
+def stray_exes(dest, exe, added, binaries=()):
+    """Exes other than <exe>.exe, the third-party tools `add` put in, and our own built programs named in `binaries`
+    (#40: a mod's converters; scanned for user folders like every binary there). Antivirus and mod sites look at every
+    exe, so each must be one of those."""
     out = []
     for f in dest.rglob("*.exe"):
         rel = f.relative_to(dest).as_posix()
         if rel == f"{exe}.exe" or any(rel.startswith(f"{layout.APP}/{a}/") for a in added):
+            continue
+        if rel.startswith(f"{layout.APP}/") and any(F.matches(p, rel[len(layout.APP) + 1:]) for p in binaries):
             continue
         out.append(rel)
     return sorted(out)
@@ -637,8 +641,9 @@ def package(product_file, dist=None, cache=None, test_packs=(), installer=None, 
         stop("the product file names files the package doesn't hold:\n" + "\n".join(f"  {m}" for m in missing))
     where = runtime_notices(dest, app, py)
     (dest / "THIRD-PARTY-NOTICES.txt").write_text(top_notice(product, pkg, py, dists, where), encoding="utf-8")
-    if stray := stray_exes(dest, pkg["exe"], added):
-        stop(f"exes in the package that aren't {pkg['exe']}.exe or a credited tool (package.add): {', '.join(stray)}")
+    if stray := stray_exes(dest, pkg["exe"], added, pkg["binaries"]):
+        stop(f"exes in the package that aren't {pkg['exe']}.exe, a credited tool (package.add) or our own program "
+             f"(package.binaries): {', '.join(stray)}")
     out(f"compiled: {compile_all(dest, app)} files (bytecode beside each file)")
     ver = git_version(root)
     stamp = product.version + (f" ({ver})" if ver else "")

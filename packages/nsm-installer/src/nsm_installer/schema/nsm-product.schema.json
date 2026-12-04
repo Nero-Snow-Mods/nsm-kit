@@ -444,7 +444,7 @@
      "items": {
       "$ref": "#/$defs/pattern"
      },
-     "description": "Our own built binaries in app/ (DLLs), scanned for user folder paths."
+     "description": "Our own built binaries in app/ (DLLs, and programs such as a mod's converters), scanned for user folder paths; an exe ships only if it is named here, add's, or the mod's exe."
     },
     "notice": {
      "$ref": "#/$defs/path",

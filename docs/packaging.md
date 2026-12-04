@@ -56,7 +56,7 @@ Paths are relative to the product file's folder (files/app/ in the package). Pat
 | `add` | `{from, to, include, credit}`: third-party tools and their notices, copied as they are into files/app/`to`. A name in `include` without wildcards must be there. `credit` names its `credits` entry. | `bundle_upscaler()`, `bundle_audio_tools()` |
 | `keepNotes` | Our files whose comments and note cells are data. | `KEEP_NOTES` |
 | `privateWords` | An in-house JSON file `{"words": [], "people": [], "paths": []}`: names, usernames and ids that never ship; the authors' names (fine in credits, not in a code aside); prefixes of the in-house notes (`docs/wiki/`). Never shipped itself; missing means none (a public checkout). | `tools/check/private_words.py`, `LEAKS` |
-| `binaries` | Our own built binaries in app/, scanned for user folder paths. | `src/native/bin/*.dll` |
+| `binaries` | Our own built binaries in app/ (DLLs, and programs: a mod's converters), scanned for user folder paths. An exe of ours ships only if it is named here. | `src/native/bin/*.dll` |
 | `notice` | A text file: the top of THIRD-PARTY-NOTICES.txt (who made the mod, its licence, "not affiliated with"). | `top_notice()`'s first paragraph |
 | `export` | `files` (what builds the package: helper sources, tool getters, notices), `public` (the public repo's own top-level files), `keepComments` (C sources: comments stay, asides naming people or the notes go). | `BUILD_FILES`, `PUBLIC`, `C_SOURCES` |
 
@@ -74,7 +74,7 @@ Every check runs before the zip is written, and says what to fix:
 - Stripping changed the code (each stripper compares syntax trees or tokens); a private word, user folder,
   `CLAUDE.md` or in-house notes path left in our text; a user folder in our binaries or in compiled bytecode.
 - A lib/ package not in `credits`, or without licence files; Python's notices missing for this Python.
-- An exe other than `<exe>.exe` and `add`'s credited tools.
+- An exe other than `<exe>.exe`, `add`'s credited tools and our own programs named in `binaries`.
 - The smoke test: the package's own exe validates its product file, answers `status --json` with no game, and imports
   every lib/ package. A failed one stops packaging.
 

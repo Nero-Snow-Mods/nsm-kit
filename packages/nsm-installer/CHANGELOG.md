@@ -9,6 +9,8 @@ notices, Python's DLL and the vcruntime DLLs, and one `files` folder; nothing el
 - `nsm-package` puts Python's runtime, lib/ and app/ under `files/` (`files/python/`, `files/lib/`, `files/app/`),
   leaving at the top only what Windows loads beside the exe (DESIGN #20, #37). `nsm_installer.layout` says where
   each part is; the launcher, sitecustomize.py and the tracer find app/ and lib/ there.
+- `package.binaries` may name our own built programs (a mod's converters, the DMC5 mod's .NET forges): an exe
+  there ships, scanned for user folders like the DLLs; any other exe still stops packaging (#40).
 
 ## 0.3.0
 Players affected: no until a mod uses them (the DMC5 mod, #7); a product without them installs as before.

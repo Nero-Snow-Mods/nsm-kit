@@ -176,6 +176,10 @@ def test_only_one_exe_of_ours(tmp_path):
                      "files/lib/bin/nsm-install.exe": b"", "files/app/tools/sneaky.exe": b""})
     assert packager.stray_exes(tmp_path, "DemoMod", ["third_party/some_tool"]) == [
         "files/app/tools/sneaky.exe", "files/lib/bin/nsm-install.exe"]
+    # #40: our own built program (a mod's converter), named in package.binaries, ships
+    write(tmp_path, {"files/app/bin/forge/forge.exe": b""})
+    assert packager.stray_exes(tmp_path, "DemoMod", ["third_party/some_tool"], ["bin/forge/*.exe", "tools/*.dll"]) == [
+        "files/app/tools/sneaky.exe", "files/lib/bin/nsm-install.exe"]
 
 
 def test_product_rules_for_the_package(mod):
