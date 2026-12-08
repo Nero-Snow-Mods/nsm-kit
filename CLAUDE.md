@@ -4,8 +4,8 @@ Instructions for any Claude working in nsm-kit (SpeakingJake's or JungleJim911's
 
 ## Read first
 - `README.md` (what this is), `docs/design/INDEX.md` (decisions and why: DESIGN #3 is `docs/design/003-*.md`).
-- The mods that use these packages: Resident Evil REmix (`Nero-Snow-Mods/resident-evil-remix`, private; public
-  releases in `Nero-Snow-Mods/REmix`) and JungleJim911's DMC5 mods (`dmc5-character-chassis`, `kh2-sora-in-dmc5`,
+- The mods that use these packages: Resident Evil 4 Remake REmix (`Nero-Snow-Mods/resident-evil-4-remake-remix`, private; public
+  releases in `Nero-Snow-Mods/REmix`) and JungleJim911's DMC5 mods (`devil-may-cry-5-remix`, `kh2-sora-in-dmc5`,
   `dmc-dante-in-dmc5`). A package is judged by how well it serves every one of them, not one.
 
 ## Workflow (a slim copy of REmix's, DESIGN #10)
