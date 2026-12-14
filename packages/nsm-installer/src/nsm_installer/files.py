@@ -104,6 +104,31 @@ def walk(folder, base):
     return out
 
 
+def walk_keys(folder):
+    """{path relative to folder, posix: [size, mtime_ns]} of every file under folder, as walk and stat_key give them,
+    but read from the folders' own lists instead of asking for each file (#45: a build of 23,000 files is looked over
+    twice a step). On Windows a hard linked file written through its other name may show its old size and time here
+    until it is opened: fine for telling what was written under this folder's own names."""
+    out, todo = {}, [(os.fspath(long(folder)), "")]
+    while todo:
+        path, rel = todo.pop()
+        try:
+            entries = list(os.scandir(path))
+        except OSError:
+            continue
+        for e in entries:
+            try:
+                if e.is_dir():
+                    if not e.is_symlink() and not e.is_junction():      # as os.walk: never into a linked folder
+                        todo.append((e.path, f"{rel}{e.name}/"))
+                elif e.is_file() and not e.name.endswith(TMP):
+                    st = e.stat()
+                    out[rel + e.name] = [st.st_size, st.st_mtime_ns]
+            except OSError:
+                continue
+    return out
+
+
 @lru_cache(maxsize=512)
 def _pattern(pattern):
     """A path pattern as a regex: `**/` any folders (none too), `*` any name part, `?` one character; case-insensitive

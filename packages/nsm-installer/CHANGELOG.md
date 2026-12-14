@@ -3,6 +3,15 @@
 Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
 or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
 
+## 0.5.1
+Players affected: yes, from a mod's next release packaged with it: building a pack is quicker, most on packs of many
+files (REmix's Silent Hill 2 pack, 14,000 files in 23 steps: a rebuild went from 132 to 104 s, with a change of
+REmix's own that moves its old files faster).
+- Fixed: the build worked out which step waits for which again twice a second, a core busy all build long; now once a
+  step ends, and two steps' records are compared once (#45).
+- The look over the build folder before and after each step reads the folders' own lists (a third of the time), and
+  the files a step read are hashed on up to 8 threads (#45).
+
 ## 0.5.0
 Players affected: yes, from a mod's next release packaged with it: the window's pack list scrolls in its own box
 (the page scrolls only when the window is too short even then); an install into a game folder past 260 characters
