@@ -42,6 +42,7 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from nsm_installer import __version__, games, protocol
@@ -217,11 +218,14 @@ def make_record(ctx, step, wrote, reported, listed, seconds, old=None):
     found = [(root, rel) for root, pat in found for rel in expand(ctx.roots[root], pat)]
     found += [c for p in reported if (c := ctx.classify(p))]
     old_reads = (old or {}).get("reads", {})
-    for root, rel in found:
-        if root == "build":
-            build_reads.add(rel)
-        elif rel not in reads[root] and (e := _stamp_file(ctx.roots[root], rel, root, old_reads.get(root, {}).get(rel))):
-            reads[root][rel] = e
+    build_reads.update(rel for root, rel in found if root == "build")
+    files = [k for k in dict.fromkeys(found) if k[0] != "build"]
+    # on threads (#45): a step may read thousands of the product's files, and hashing lets go of Python's lock
+    with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
+        stamped = pool.map(lambda k: _stamp_file(ctx.roots[k[0]], k[1], k[0], old_reads.get(k[0], {}).get(k[1])), files)
+        for (root, rel), e in zip(files, stamped):
+            if e:
+                reads[root][rel] = e
     for p in listed:
         if (c := ctx.classify(p)) and c[0] == "build":
             lists.add(c[1])
@@ -332,14 +336,20 @@ def known_records(ctx, stamp):
     return {i: r for i, r in enumerate(recs) if r.get("done")}
 
 
-def waits(steps, known, measured=None):
+def waits(steps, known, measured=None, seen=None):
     """The earlier steps each step waits for (indices): by both steps' last records (known), else by the reference
-    build's measured waits ({step name: [earlier step names]}, build.measured), else every earlier step."""
+    build's measured waits ({step name: [earlier step names]}, build.measured), else every earlier step. seen: a dict
+    the build keeps between calls, so two records are compared once (#45)."""
     measured = measured or {}
     names = [step_name(s) for s in steps]
     def waits_for(i, k):
         if i in known and k in known:
-            return depends(known[i], known[k])
+            if seen is None:
+                return depends(known[i], known[k])
+            key = id(known[i]), id(known[k])
+            if key not in seen:
+                seen[key] = known[i], known[k], depends(known[i], known[k])     # the records held: their ids stay theirs
+            return seen[key][2]
         if names[i] in measured:
             return names[k] in measured[names[i]]
         return True
@@ -519,7 +529,7 @@ def may_write(ctx, step, rel):
 def snapshot(build):
     """{path in the build: [size, mtime_ns]} of every file in it: what a step wrote is what changed (the whole build,
     so a write where the step may not write is seen too)."""
-    return {rel: [st.st_size, st.st_mtime_ns] for rel, p in F.walk(build, build).items() if (st := F.file_stat(p))}
+    return F.walk_keys(build)
 
 
 def kill_tree(proc):
@@ -590,9 +600,11 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
     known = known_records(ctx, read_stamp(b, unit.id))     # each step's last finished record: what it waits for
     measured_waits, n_jobs = ctx.product.measured(unit.id).get("waits"), jobs(ctx)
 
+    seen = {}
+
     def wait_for():
         with lock:
-            return waits(steps, known, measured_waits)
+            return waits(steps, known, measured_waits, seen)
     p = {"full": "a full build was asked for", "stale": {}} if full else plan(ctx, old)
     writable(b)
     if p["full"]:
@@ -782,11 +794,12 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
                 meter_steps(idx)
 
     keep_awake(True)
+    w = None        # what each step waits for: worked out again only once a step has ended (#45)
     try:
         while pending or active:
             cancelled = cancel is not None and cancel.is_set()
             if not errors and not cancelled:
-                w = wait_for()
+                w = wait_for() if w is None else w
                 for i in sorted(pending):
                     if len(active) >= n_jobs:
                         break
@@ -805,6 +818,7 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
                 continue
             active.discard(i)
             ran.append(i)
+            w = None
             if err is not None and not isinstance(err, InstallError):
                 raise err
             if err:

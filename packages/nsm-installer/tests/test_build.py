@@ -652,3 +652,24 @@ def test_declared_reads_skip_python_and_git_caches(b):
     write(w.product.root, {"fake/helper.py": b"x = 1"})
     st = b.state()
     assert st["current"] is False and "fake/helper.py is new" in st["why"], "a real new file still is"
+
+
+def test_walk_keys_gives_what_walk_and_stat_key_give(tmp_path):
+    """#45: the build folder read from its folders' own lists is the same as asking for each file."""
+    write(tmp_path, {"a.txt": b"1", "x/b.bin": b"22", "x/y/c.bin": b"", f"x/d{F.TMP}": b"half"})
+    (tmp_path / "empty").mkdir()
+    assert F.walk_keys(tmp_path) == {rel: F.stat_key(p) for rel, p in F.walk(tmp_path, tmp_path).items()}
+    assert sorted(F.walk_keys(tmp_path)) == ["a.txt", "x/b.bin", "x/y/c.bin"] and F.walk_keys(tmp_path / "none") == {}
+
+
+def test_waits_compares_two_records_once(monkeypatch):
+    """#45: kept between calls (seen), and worked out again for a step with a new record."""
+    asked = []
+    monkeypatch.setattr(steps, "depends", lambda later, earlier: asked.append((later["n"], earlier["n"])) or
+                        later["n"] == 2)
+    todo, seen = [{"run": [x]} for x in "abc"], {}
+    known = {i: {"n": i} for i in range(3)}
+    want = [set(), set(), {0, 1}]
+    assert steps.waits(todo, known, None, seen) == steps.waits(todo, known, None, seen) == want and len(asked) == 3
+    known[1] = {"n": 2}
+    assert steps.waits(todo, known, None, seen) == [set(), {0}, {0, 1}] and len(asked) == 5
