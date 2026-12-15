@@ -373,3 +373,29 @@ def test_a_packs_parts_page_and_the_pick_it_sends(world):
             assert "Done" in shown["enabled"] and "Back" in shown["enabled"], shown
     finally:
         r.close()
+
+
+def test_play_starts_the_game_only_when_free(world, monkeypatch):
+    """PLAY (#52): through Steam with a steamAppId, else the exe; never while an install runs or the game runs."""
+    from nsm_installer import engine, games
+    w = world
+    engine.locate(w.product, "tgt", w.game)
+    api = window.Api(w.mod / "nsm-product.json")
+    started = []
+    monkeypatch.setattr(window.os, "startfile", lambda x: started.append(x), raising=False)
+    assert api.play() is False                      # no status asked yet: the game isn't known
+    api.status()
+    monkeypatch.setattr(window.subprocess, "Popen", lambda cmd, **kw: started.append(cmd))
+    monkeypatch.setattr(games, "game_running", lambda exe: True)
+    assert api.play() is False and not started
+    monkeypatch.setattr(games, "game_running", lambda exe: False)
+    api._proc = object()
+    assert api.play() is False and not started
+    api._proc = None
+    exe = w.game / api.product.target_game["exe"]
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    exe.write_bytes(b"")
+    api.product.target_game.pop("steamAppId", None)
+    assert api.play() is True and started[-1] == [str(exe)]
+    api.product.target_game["steamAppId"] = 2050650
+    assert api.play() is True and started[-1] == "steam://rungameid/2050650"

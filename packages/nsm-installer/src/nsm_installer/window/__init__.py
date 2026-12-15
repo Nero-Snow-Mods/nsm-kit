@@ -111,7 +111,7 @@ def fill(text, **values):
 class Api:
     """What the page calls (POST /api/<name>, only the names in CALLS); what happens comes back through _events."""
     CALLS = {"env", "status", "locate", "art", "busy", "plan", "install", "uninstall", "reframework_check", "reframework_pick",
-             "reframework", "remove_everything", "delete_build", "clear_cache", "move_data", "cancel", "get_log", "open", "report"}
+             "reframework", "remove_everything", "delete_build", "clear_cache", "move_data", "cancel", "get_log", "open", "report", "play"}
 
     def __init__(self, product_path, dev=False):
         self.product_path = str(Path(product_path).resolve())
@@ -203,7 +203,26 @@ class Api:
         game = st.get("game") or {}
         self._found = bool(st.get("ok") and game.get("found"))
         self._folders = {f for f in (game.get("path"), (st.get("build") or {}).get("path")) if f}
+        self._game = game if self._found else None
         return st
+
+    def play(self):
+        """PLAY (#52): start the target game, through Steam when it has a Steam app id (so Steam's own launch runs),
+        else its exe in its folder. Refused while anything runs here or the game already runs; the page also greys it
+        out until the core is installed. Returns whether it started."""
+        g, p = getattr(self, "_game", None), self.product
+        if p is None or not g or self._proc is not None or games.game_running(g["exe"]):
+            return False
+        app = p.target_game.get("steamAppId")
+        if app:
+            os.startfile(f"steam://rungameid/{int(app)}")
+        else:
+            exe = Path(g["path"]) / g["exe"]
+            if not exe.is_file():
+                return False
+            subprocess.Popen([str(exe)], cwd=str(exe.parent), close_fds=True)
+        self._say(f"> play: {g['title']}")
+        return True
 
     def locate(self, gid):
         """Locate...: a folder the player picks for a game of the product, remembered by `nsm-install locate` (DESIGN

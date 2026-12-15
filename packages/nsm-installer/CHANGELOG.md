@@ -11,7 +11,8 @@ Changing it needs the pack's game; uninstalling the pack doesn't. A pick that ca
 anything is built. Packs that make something for every other pack they find now rebuild when one is added, removed or
 rebuilt. A mod's own content kept as a pack (`withCore`) installs with the core, which then has no box to untick; a character
 or stage that needs something no install gives (a DLC) has an (i) by its name saying so. The window no longer guesses a build's time beforehand, and says
-a first build can take quite a while.
+a first build can take quite a while. A PLAY button in the header starts the game once the mod is installed and
+nothing runs (#52).
 - A pack's `withCore`; a `contents` entry may be `{name, info}` (#50).
 - A pack's `parts` and a step's `parts` in the product file (#50, DESIGN #22); `install` and `build` take
   `--parts <pack>=a,b`; the pick is the install record's `parts`; shared steps get `NSM_PARTS` and rerun when the pick

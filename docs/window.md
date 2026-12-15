@@ -12,6 +12,9 @@ nsm-window --check out.json                               # draw it in headless 
 ```
 
 ## What it shows
+- **PLAY** (#52), centred in the header: starts the game (through Steam when the game has a `steamAppId`, else
+  its exe in its folder). Greyed out until the core is installed, while an install or build runs, while REFramework
+  is missing, and while the game runs; after a start it stays greyed out until the game shows as running.
 - **The header**: the logo, `theme.title`'s text (default `name`) with its `accent` part in the accent colour, the version.
 - **The game**: Steam's picture from this PC's Steam cache (never shipped), the folder, Found / Running. Not on this PC:
   the title, a placeholder for the picture, "isn't installed on this PC" and **Locate...**, the only thing that can be

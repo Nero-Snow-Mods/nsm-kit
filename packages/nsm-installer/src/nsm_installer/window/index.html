@@ -20,6 +20,10 @@
   h1 { font-size: 26px; margin: 0; letter-spacing: .5px; }
   h1 span { color: var(--accent2); }
   header img { height: 36px; }
+  /* PLAY (#52): centred on the window, in the header between the title and the links */
+  header { position: relative; }
+  #play { position: absolute; left: 50%; transform: translateX(-50%); }
+  #play button { padding: 8px 28px; font-weight: 700; letter-spacing: 0.08em; }
   .ver { color: var(--dim); font-size: 12px; }
   h3 { font-size: 12px; color: var(--dim); margin: 12px 0 6px; font-weight: 600; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--dim); margin: 0 0 10px; font-weight: 600; }
@@ -94,7 +98,7 @@
 </head>
 <body>
 <header><span id="logo"></span><h1 id="title"></h1><span class="ver" id="ver"></span>
-  <span class="grow"></span><span id="links" class="actions"></span></header>
+  <span class="grow"></span><span id="play"></span><span id="links" class="actions"></span></header>
 <section id="progress" class="hidden">
   <h2 id="p-title"></h2>
   <div class="bar"><div id="p-bar"></div></div>
@@ -263,6 +267,7 @@ function render() {
       <div class="sub wrap">${esc(st.error)}</div>
       <div class="actions" style="margin-top:12px"><button onclick="refresh()">${te("error.retry")}</button>
       <span class="note">${te("error.hint")}</span></div></section>`;
+    $("play").innerHTML = "";
     return fit();
   }
   const g = st.game, found = g.found, gv = {game: g.title, exe: g.exe};
@@ -271,6 +276,7 @@ function render() {
   const packs = units.filter(u => u.kind === "pack" && !u.withCore), bound = units.filter(u => u.kind === "pack" && u.withCore);
   const rfs = st.reframework, rf = !rfs || (rfs.installed && !rfs.tooOld);
   const can = found && !busy && !g.running;     // nothing installs, repairs or uninstalls without the game (issue #3)
+  $("play").innerHTML = playButton(st, can, rf);
   if (choosing) return partsPage(packs.find(p => p.unit === choosing.unit), can);
   let h = "";
   if ((st.problems || []).length && found)
@@ -418,6 +424,22 @@ window.addEventListener("focus", () => {
   if (st.reframework && !(st.reframework.installed && !st.reframework.tooOld)) rfr = null;
   refresh();
 });
+
+// PLAY (#52): starts the game once the core is installed and nothing runs (no install here, not the game itself);
+// after a start it looks again every few seconds until the game shows as running (Steam takes a while to start it)
+let launching = 0;
+function playButton(st, can, rf) {
+  const core = st.units?.find(u => u.kind === "core");
+  const on = can && rf && core?.installed && Date.now() > launching;
+  const tip = st.game?.running ? te("play.running") : !core?.installed ? te("play.notInstalled", {name: env.name}) : "";
+  return `<button class="primary" onclick="play()" ${on ? "" : "disabled"} title="${tip}">${te("play.go")}</button>`;
+}
+async function play() {
+  if (!(await api().play())) return refresh();
+  launching = Date.now() + 30000; render();
+  for (let i = 0; i < 10 && !st.game.running; i++) { await new Promise(ok => setTimeout(ok, 3000)); await refresh(); }
+  launching = 0; render(); watchGame();
+}
 
 // while the game runs every action waits on it: look again every few seconds, so its buttons come back once it has
 // closed (REmix, SJ 2026-11-30)
