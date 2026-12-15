@@ -215,6 +215,21 @@ def shipped_doc(product, dev, test_packs=()):
         if "steps" in u:
             u["steps"] = [{k: v for k, v in s.items() if k != "released"} for s in u["steps"]
                           if test or s.get("released", True)]
+        if "parts" in u:    # dev-only parts out (#50), and what names them: steps' parts, other parts' needs
+            gone = {p["id"] for p in u["parts"] if not test and p.get("released") is False}
+            u["parts"] = [{k: v for k, v in p.items() if k != "released"} for p in u["parts"] if p["id"] not in gone]
+            # a step only for dev-only parts goes with them; one for others too keeps those
+            u["steps"] = [s for s in u.get("steps", []) if not s.get("parts") or set(s["parts"]) - gone]
+            for s in u["steps"]:
+                if "parts" in s:
+                    s["parts"] = [i for i in s["parts"] if i not in gone]
+            if not u["parts"]:
+                u.pop("parts")
+            gone_refs = {f"{u['id']}/{i}" for i in gone}
+            for other in [doc["core"], *doc["packs"]]:
+                for p in other.get("parts", []):
+                    if "needs" in p:
+                        p["needs"] = [[r for r in g if r not in gone_refs] for g in p["needs"]]
     if not doc["packs"]:
         doc.pop("packs")
     return doc

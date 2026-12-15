@@ -716,6 +716,10 @@
       }
      },
      "description": "What a pick with this part must also have to be playable: every group, each by one of its alternatives, a unit's id (installed or being installed) or <unit>/<part> (that part picked, or installed). Checked before anything is built."
+    },
+    "released": {
+     "type": "boolean",
+     "description": "false: a dev-only part, offered only in a dev checkout's --dev run and left out of the player's product file with what names it (#50). Default true."
     }
    }
   },

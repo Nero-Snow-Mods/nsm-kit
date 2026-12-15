@@ -198,3 +198,20 @@ def test_another_packs_build_changing_reruns_a_step_that_read_it(pp):
     pp.w.install(["base", "p2"])
     assert halves.read_text(encoding="utf-8") == "a p1,p2"
     assert steps.state(ctx2())["current"] is True
+
+
+def test_a_dev_only_part_is_left_out_of_the_players_product_file(pp):
+    """A part `released: false` is offered only in a --dev run; the player's product file has neither it nor what names
+    it (a step's parts, another part's needs)."""
+    from nsm_installer import packager
+    doc = json.loads((pp.w.mod / "nsm-product.json").read_text(encoding="utf-8"))
+    doc["packs"][0]["parts"][1]["released"] = False
+    doc["packs"][0]["parts"][0]["needs"] = [["p1/b", "base"]]
+    pp.w.save(doc)
+    assert [p["id"] for p in pp.w.product.unit("p1").parts] == ["a"]
+    assert [p["id"] for p in products.load(pp.w.mod, dev=True).unit("p1").parts] == ["a", "b"]
+    shipped = packager.shipped_doc(pp.w.product, [])
+    p1 = shipped["packs"][0]
+    assert [p["id"] for p in p1["parts"]] == ["a"] and p1["parts"][0]["needs"] == [["base"]]
+    assert [s.get("parts") for s in p1["steps"]] == [["a"], ["a"], None], "b1 went with b"
+    assert products.check(shipped) == []

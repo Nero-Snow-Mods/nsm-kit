@@ -144,7 +144,7 @@ def part_errors(doc):
                 if i not in ids:
                     out.append(f"{uid}: step {n} is for part {i!r}, which the unit doesn't list")
         for i in ids:
-            if i not in used and u.get("steps"):
+            if i not in used and u.get("steps") and next(p for p in u["parts"] if p.get("id") == i).get("released", True):
                 out.append(f"{uid}: part {i!r} has no step of its own (give a step its id in parts)")
         if ids and u is doc.get("core"):
             out.append("core: the core has no parts (a pack's parts are picked; the core installs whole)")
@@ -235,7 +235,7 @@ class Unit:
         # the steps a build runs: a dev-only step (`released: false`, #18) only in a dev checkout's --dev run
         self.steps = [s for s in self.all_steps if product.dev or s.get("released", True)]
         # its parts a player may pick (issue #50); chosen: the ids picked, None when every part is (a whole pack)
-        self.parts = list(d.get("parts") or [])
+        self.parts = [p for p in d.get("parts") or [] if product.dev or p.get("released", True)]
         self.chosen = None
 
     def part_ids(self):
