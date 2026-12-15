@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from nsm_installer import __version__, games
+from nsm_installer import product as products
 from nsm_installer import files as F
 from nsm_installer.errors import BUSY, FAILED, InstallError
 
@@ -78,6 +79,32 @@ class Game:
     def reframework_missing(self):
         spec = self.product.reframework
         return [] if not spec else [name for name in spec["required"] if not (self.root / name).exists()]
+
+    def dlc(self):
+        """The target game's required DLC (requiredDlc, issue #54), each {name, free, steamAppId, storeUrl, missing:
+        [its files not in the game], disabled: unticked in Steam, ok}. Steam's appmanifest for the game sits two folders
+        up (steamapps/common/<game>); an unticked DLC is listed in its UserConfig DisabledDLC."""
+        game = self.product.target_game
+        need = game.get("requiredDlc") or []
+        if not need:
+            return []
+        disabled = set()
+        acf = self.root.parent.parent / f"appmanifest_{game.get('steamAppId')}.acf"
+        if game.get("steamAppId") and acf.is_file():
+            try:
+                for m in re.finditer(r'"DisabledDLC"\s+"([^"]*)"', acf.read_text(encoding="utf-8", errors="replace")):
+                    disabled |= {int(x) for x in re.findall(r"\d+", m.group(1))}
+            except OSError:
+                pass
+        out = []
+        for d in need:
+            app = d.get("steamAppId")
+            missing = [f for f in d["files"] if not (self.root / f).is_file()]
+            off = bool(app) and app in disabled
+            out.append({"name": d["name"], "free": bool(d.get("free")), "steamAppId": app,
+                        "stores": products.stores(d), "missing": missing, "disabled": off,
+                        "ok": not missing and not off})
+        return out
 
     def reframework_too_old(self):
         """The minimum build date when REFramework's build is older or can't be read, else None."""

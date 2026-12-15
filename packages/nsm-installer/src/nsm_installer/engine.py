@@ -30,6 +30,7 @@ from nsm_installer.meter import Meter
 from nsm_installer.errors import (BUSY, CANCELLED, CONFLICT, FAILED, LEAVES, MISSING, NEWER, NO_SPACE, NOT_INSTALLED,
                                   USAGE, InstallError)
 from nsm_installer.game import RECORD_FORMAT, Game, Lock
+from nsm_installer import product as products
 from nsm_installer.product import RECORDS, newer
 
 INSTALL_THREADS = min(8, os.cpu_count() or 1)   # files copied and hashed at once (REmix #995)
@@ -83,6 +84,26 @@ def _need_reframework(product, game):
         raise InstallError(MISSING, f"REFramework in {game.root} is too old for {product.name} (built "
                                     f"{build.get('date') or 'unknown'}, needs a build from {need} or later). Update it "
                                     f"from {spec['page']}. Nothing was written.", minBuild=need, build=build)
+
+
+def dlc_message(product, game, dlc):
+    """A missing required DLC in plain words: what, and how to get it (issue #54)."""
+    gname = product.target_game["name"]
+    what = f"{dlc['name']} ({'a free ' if dlc['free'] else 'a '}DLC for {gname})"
+    if dlc["disabled"] and not dlc["missing"]:
+        how = (f"it is turned off in Steam: in your Steam library, right-click {gname}, Properties..., DLC, and tick "
+               f"{dlc['name']}")
+    else:
+        where = " or ".join(f"{s['name']} ({s['url']})" for s in dlc["stores"])
+        how = ("it isn't installed" + (f": get it from {where}, then install it with the game" if where else "")
+               + (f" (in Steam: {gname}'s Properties..., DLC, ticked)" if dlc["steamAppId"] else ""))
+    return f"{product.name} needs {what}, and {how}."
+
+
+def _need_dlc(product, game):
+    if gone := [d for d in game.dlc() if not d["ok"]]:
+        raise InstallError(MISSING, " ".join(dlc_message(product, game, d) for d in gone) + " Nothing was written.",
+                           dlc=gone)
 
 
 def _not_running(product):
@@ -272,6 +293,7 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
     game = find_target(product, game_dir)
     build = Path(build) if build else default_build(product, game.root)
     _need_reframework(product, game)
+    _need_dlc(product, game)
     present = game.installed()
     if (have := game.newest_version()) and newer(have, product.version) and not allow_older:
         raise InstallError(NEWER, f"{product.name} {have} is installed, newer than this installer's {product.version}. "
@@ -1018,6 +1040,7 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
            "game": {"id": product.target, "title": tg["name"], "exe": tg["exe"], "found": result["found"],
                     "path": str(result["path"]) if result["found"] else None, "via": result["via"],
                     "tried": result["tried"], "art": str(art) if art else None, "storeUrl": tg.get("storeUrl"),
+                    "stores": products.stores(tg),
                     "running": games.game_running(tg["exe"]) if result["found"] else False},
            "build": {"path": str(build), "exists": build.is_dir(), "drive": drive(build),
                      "freeBytes": free_bytes(build),
@@ -1038,6 +1061,9 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
         if game:
             out["reframework"].update(installed=not game.reframework_missing(), missing=game.reframework_missing(),
                                       build=game.reframework_build(), tooOld=bool(game.reframework_too_old()))
+    if game:
+        out["dlc"] = [{**d, "message": None if d["ok"] else dlc_message(product, game, d)}
+                      for d in game.dlc()]          # required DLC (#54): the window's row for each
     present = game.installed() if game else {}
     pack_ids = [p.id for p in product.units()[1:]]
     given = _sources(sources, pack_ids, product.packs) if sources else {}
@@ -1060,7 +1086,8 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
                 a = games.steam_art(sg)
                 u["sourceGame"] = {"id": unit.source_game, "title": sg["name"], "found": r["found"],
                                    "path": str(r["path"]) if r["found"] else None, "tried": r["tried"],
-                                   "art": str(a) if a else None, "storeUrl": sg.get("storeUrl")}
+                                   "art": str(a) if a else None, "storeUrl": sg.get("storeUrl"),
+                                   "stores": products.stores(sg)}
                 source = r["path"] if r["found"] else None
         if unit.parts:          # the parts a player may pick (#50), each with its measured size and time
             sizes = steps.part_sizes(product, unit)

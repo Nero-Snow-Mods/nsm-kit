@@ -19,8 +19,38 @@ SETTINGS = "settings.json"
 # ------------------------------------------------------------------ the mod's own folder and settings
 
 def app_data(product):
-    """%LOCALAPPDATA%/<dataFolder>: the mod's settings and remembered game folders (and build data, issue #2)."""
-    return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / product.data_folder
+    """%LOCALAPPDATA%/<dataFolder>: the mod's settings and remembered game folders (and build data, issue #2). A
+    folder of a former name (formerDataFolders, issue #53) is renamed to it first (adopt)."""
+    return adopt(product, Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"))
+
+
+def adopt(product, parent):
+    """parent/<dataFolder>, after moving a folder of a former name there (formerDataFolders, issue #53: a mod renamed
+    keeps the player's build, stamps, cache and settings). A rename: the same drive and instant, and files the game
+    has hard-linked from the build stay linked. When the new folder is already there, what it lacks moves in from the
+    old one. A rename that fails (a file held open) leaves the old folder in use as it is, never a second build: the
+    old one is returned while the new one has nothing in it, and the next start tries again."""
+    new = Path(parent) / product.data_folder
+    for name in product.former_data_folders:
+        old = Path(parent) / name
+        if os.path.normcase(old) == os.path.normcase(new) or not old.is_dir():
+            continue
+        try:
+            if not new.exists():
+                os.rename(old, new)
+                continue
+            for part in old.iterdir():
+                if not (new / part.name).exists():
+                    os.rename(part, new / part.name)
+        except OSError:
+            if old.is_dir() and not (new.is_dir() and any(new.iterdir())):
+                return old
+            continue
+        try:
+            old.rmdir()             # only when emptied: what the new folder had its own of stays in the old one
+        except OSError:
+            pass
+    return new
 
 
 def settings(product):

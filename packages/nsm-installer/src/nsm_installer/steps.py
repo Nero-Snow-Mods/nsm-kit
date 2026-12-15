@@ -69,11 +69,22 @@ def data_folder(product, game_root=None):
     REmix #472), else %LOCALAPPDATA%/<dataFolder> when the target game is on that drive, or it isn't known, or a build is
     already there (never orphaned); else <the game's drive>:/<dataFolder>."""
     if chosen := games.settings(product).get("dataFolder"):
-        return Path(chosen)
+        return _chosen(product, Path(chosen))
     local = games.app_data(product)
     if game_root is None or not F.drive(game_root) or F.drive(game_root) == F.drive(local) or (local / "build").is_dir():
         return local
-    return Path(F.drive(game_root) + "\\") / product.data_folder
+    return games.adopt(product, Path(F.drive(game_root) + "\\"))
+
+
+def _chosen(product, folder):
+    """The player's pick, renamed with the mod when it has a former name (move-data named it <dest>/<dataFolder>,
+    #53) and remembered under the new one."""
+    if folder.name.lower() not in {n.lower() for n in product.former_data_folders}:
+        return folder
+    now = games.adopt(product, folder.parent)
+    if now != folder:
+        games.save_settings(product, {**games.settings(product), "dataFolder": str(now)})
+    return now
 
 
 def default_build(product, game_root=None):

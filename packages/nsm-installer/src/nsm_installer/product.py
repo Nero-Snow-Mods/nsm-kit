@@ -24,6 +24,27 @@ def schema():
                       .read_text(encoding="utf-8"))
 
 
+STORE_HOSTS = {"store.steampowered.com": "Steam", "store.epicgames.com": "Epic Games Store",
+               "www.epicgames.com": "Epic Games Store", "www.gog.com": "GOG", "apps.microsoft.com": "Microsoft Store",
+               "www.xbox.com": "Xbox"}
+
+
+def stores(spec):
+    """Where a game, a DLC or a pack's character or stage can be bought or got (issue #56): [{name, url}], from its
+    `stores`, else its `storeUrl` (named by its host), else its `steamAppId`'s Steam page. Only stores whose copy the
+    mod works with belong in the product file: a link is a promise that the copy bought there will do."""
+    if not isinstance(spec, dict):
+        return []
+    if spec.get("stores"):
+        return [{"name": s["name"], "url": s["url"]} for s in spec["stores"]]
+    if url := spec.get("storeUrl"):
+        host = re.sub(r"^https://([^/]+).*$", r"\1", url).lower()
+        return [{"name": STORE_HOSTS.get(host, host), "url": url}]
+    if spec.get("steamAppId"):
+        return [{"name": "Steam", "url": f"https://store.steampowered.com/app/{spec['steamAppId']}/"}]
+    return []
+
+
 def _semver(v):
     """'1.2.3' or '1.2.3-beta.1' -> a sortable key; a pre-release sorts before its release."""
     core, _, pre = v.partition("-")
@@ -369,6 +390,7 @@ class Product:
         self.measured_file = d.get("build", {}).get("measured")
         self.build_jobs = d.get("build", {}).get("jobs", 1)     # how many of a unit's steps may run at once (#13)
         self.data_folder = d.get("dataFolder") or self.id
+        self.former_data_folders = d.get("formerDataFolders", [])     # renamed to data_folder when found (#53)
 
     def measured(self, uid):
         """What a reference build measured for a unit (build.measured): {"seconds": {step name: s}, "waits": {step name: [step names]}, "bytes": n}, or

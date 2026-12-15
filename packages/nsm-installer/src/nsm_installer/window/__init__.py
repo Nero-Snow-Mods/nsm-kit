@@ -108,6 +108,25 @@ def fill(text, **values):
     return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m.group(1), m.group(0))), text)
 
 
+def shop_url(product, key):
+    """A store's page named by where it sits (#56), never an address from the page: game:<gid>:<i>, dlc:<n>:<i> (the
+    target game's requiredDlc), part:<pack>:<kind>:<n>:<i> (a pack's contents entry). None when the key names
+    nothing."""
+    kind, *at = str(key).split(":")
+    spec = None
+    try:
+        if kind == "game" and len(at) == 2:
+            spec = product.games.get(at[0])
+        elif kind == "dlc" and len(at) == 2:
+            spec = (product.target_game.get("requiredDlc") or [])[int(at[0])]
+        elif kind == "part" and len(at) == 4:
+            spec = (product.unit(at[0]).contents.get(at[1]) or [])[int(at[2])]
+        found = products.stores(spec)[int(at[-1])] if spec is not None else None
+    except (AttributeError, IndexError, ValueError, TypeError):
+        return None
+    return found["url"] if found else None
+
+
 class Api:
     """What the page calls (POST /api/<name>, only the names in CALLS); what happens comes back through _events."""
     CALLS = {"env", "status", "locate", "art", "busy", "plan", "install", "uninstall", "reframework_check", "reframework_pick",
@@ -347,6 +366,8 @@ class Api:
             url = ORG["url"]
         elif kind == "store" and p and arg in p.games:
             url = p.games[arg].get("storeUrl")
+        elif kind == "shop" and p:
+            url = shop_url(p, arg)
         elif kind in ("credit", "notice") and arg.isdigit() and int(arg) < len(d.get("credits") or []):
             c = d["credits"][int(arg)]
             if kind == "credit":
