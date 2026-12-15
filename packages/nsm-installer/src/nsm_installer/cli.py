@@ -130,6 +130,9 @@ def main(argv=None):
     ins.add_argument("--dry-run", action="store_true", help="check and plan only")
     ins.add_argument("--link", action="store_true", help="hard link built files instead of copying them")
     ins.add_argument("--no-build", action="store_true", help="never build: a unit not built is refused")
+    ins.add_argument("--accept-removals", action="store_true",
+                     help="uninstall the installed packs older than this release works with that this install leaves "
+                          "out (listed with exit 10 otherwise), once the build has succeeded")
     bu = sub.add_parser("build", parents=[common, building], help="build units from their steps, without installing")
     bu.add_argument("units", nargs="*", help="the core's id or pack ids (default: every unit with build steps)")
     bu.add_argument("--full", action="store_true", help="rerun every step, not only the stale ones")
@@ -186,7 +189,8 @@ def main(argv=None):
             try:
                 out = engine.install(prod, a.units, game_dir=a.game_dir, build=a.build, sources=a.source,
                                      force=a.force, allow_older=a.allow_older, dry_run=a.dry_run, link=a.link,
-                                     dev=a.dev, build_units=not a.no_build, log=say, progress=progress, cancel=cancel)
+                                     dev=a.dev, build_units=not a.no_build, accept_removals=a.accept_removals,
+                                     log=say, progress=progress, cancel=cancel)
             except KeyboardInterrupt:
                 cancel.set()
                 raise InstallError(CANCELLED, "cancelled") from None

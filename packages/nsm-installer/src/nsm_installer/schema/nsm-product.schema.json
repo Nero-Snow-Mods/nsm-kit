@@ -645,6 +645,11 @@
      "type": "integer",
      "description": "Its place in the load order (the index file, lists); then by id."
     },
+    "worksWithFrom": {
+     "type": "string",
+     "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$",
+     "description": "The oldest version of this pack (the product version that installed it) this release still works with (DESIGN #21). At an install, an installed pack at that version or newer that isn't updated stays as it is; an older one is listed first and uninstalled after the build. Left out: any version works."
+    },
     "released": {
      "type": "boolean",
      "description": "false: a dev-only pack, left out of the player's installer (REmix DESIGN #94). Default true."
