@@ -93,7 +93,7 @@
   .menu > .list { display: none; position: absolute; right: 0; top: 100%; z-index: 11; flex-direction: column; gap: 4px;
     padding: 6px; margin-top: 4px; background: var(--panel2); border: 1px solid #4a5058; border-radius: 8px; min-width: 160px; }
   .menu:focus-within > .list { display: flex; }
-  .pop .menu, .pop .shop { margin-top: 8px; }
+  .pop .menu, .pop .shop { display: flex; width: fit-content; margin-top: 8px; }   /* its own line, under the text (SJ) */
   .tip.left > .i { width: 16px; height: 16px; font-size: 10px; vertical-align: middle; }
   .sub.contents { white-space: normal; overflow: visible; }
   .result { margin-top: 8px; font-weight: 600; }
