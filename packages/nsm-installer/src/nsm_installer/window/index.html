@@ -123,6 +123,7 @@ const call = async (name, args) => {
 const API = new Proxy({}, {get: (_, name) => (...args) => call(name, args)});
 const api = () => API;
 let env = {text: {}}, st = null, busy = false, picked = new Set(), prog = {}, art = {}, confirming = false;
+let leaving = null, checking = false;   // the packs an install would leave behind, shown before it starts (#48)
 let rfr = null;     // REFramework in the game and a download of it found (reframework --check); null = not asked yet
 let rfErr = null;   // why the last REFramework install failed: shown in full in its row
 
@@ -294,12 +295,16 @@ function render() {
     if (!sgFound || !found) picked.delete(p.unit);
     const where = !sg ? "" : sg.found ? esc(sg.path)
       : te("pack.sourceNotInstalled", {game: sg.title});
+    // one line: its size once installed, and that its game is needed only to build or update it (#48; the game's
+    // folder in the line's tooltip)
+    const about = [p.bytes ? te("pack.size", {size: gb(p.bytes)}) : "",
+                   sg ? te("pack.sourceNeededFor", {game: sg.title}) : ""].filter(Boolean).join(" ");
     h += `<div class="row">
       <input type="checkbox" ${picked.has(p.unit) ? "checked" : ""} ${sgFound && can && rf ? "" : "disabled"} onchange="pick(${arg(p.unit)}, this.checked)">
       ${thumb(sg && sg.found ? sg.id : null, true, sg && !sg.found ? sg.title : "")}
       <div class="grow"><div class="name">${esc(p.title)}</div>
         ${includes(p)}
-        ${sg ? `<div class="sub${sg.found ? "" : " wrap"}">${where}</div>` : ""}</div>
+        ${sg && !sg.found ? `<div class="sub wrap">${where}</div>` : about ? `<div class="sub" title="${about}${sg ? " " + where : ""}">${about}</div>` : ""}</div>
       ${sg && st.games?.[sg.id]?.locate ? locateBtn(sg.id) : ""}
       ${badge}
       ${p.installed ? `<button class="danger" onclick="run('uninstall', [${arg(p.unit)}])" ${can ? "" : "disabled"}>${te("button.uninstall")}</button>` : ""}
@@ -309,10 +314,22 @@ function render() {
   }
   h += `</div>`;
   const want = [...picked].filter(u => u !== core?.unit), n = want.length + (picked.has(core?.unit) ? 1 : 0);
-  h += `<div class="actions" style="margin-top:14px">
-      <button class="primary" onclick="install()" ${n && can && rf ? "" : "disabled"}>${n ? te("install.go", {n}) : te("install.pick")}</button>
-      <div class="grow note">${te(found ? "install.note" : "install.noGame", gv)}</div></div>
-  </section>`;
+  if (leaving) {
+    const gvn = {...gv, name: env.name};
+    h += `<div class="block" style="margin-top:14px"><div class="name">${te("leave.title")}</div>
+      <div class="sub wrap">${te("leave.body", gvn)}</div>
+      ${leaving.list.map(r => `<div class="row"><div class="grow"><div class="name">${esc(r.title)}</div>
+        <div class="sub wrap">${te("leave.version", {version: r.version || "?"})}: ${te({notSelected: "leave.notSelected", sourceMissing: "leave.sourceMissing", notInRelease: "leave.notInRelease"}[r.reason])}${r.changed?.length
+          ? ". " + te("leave.changed", {n: r.changed.length}) : ""}</div></div></div>`).join("")}
+      <div class="sub wrap">${te("leave.back", gvn)}</div>
+      <div class="actions" style="margin-top:10px"><button class="danger" onclick="go(leaving.units, true)">${te("leave.continue")}</button>
+        <button onclick="leaving = null; render()">${te("leave.goBack")}</button></div></div>`;
+  } else {
+    h += `<div class="actions" style="margin-top:14px">
+      <button class="primary" onclick="install()" ${n && can && rf && !checking ? "" : "disabled"}>${n ? te("install.go", {n}) : te("install.pick")}</button>
+      <div class="grow note">${te(found ? "install.note" : "install.noGame", gv)}</div></div>`;
+  }
+  h += `</section>`;
   if (found) {
     const bd = st.build;
     h += `<section><h2>${te("space.heading")}</h2>
@@ -424,11 +441,24 @@ function started(r) {
   onDone(r === false ? {ok: false, code: 6, error: t("progress.busy")} : r);
 }
 
+// Install: a dry run first (nothing written or built); packs it would leave behind that this release doesn't work
+// with are listed with Continue and Go back before anything starts (#48). Go back changes nothing.
 async function install() {
+  const core = st.units.find(u => u.kind === "core").unit;
+  const units = [core, ...[...picked].filter(u => u !== core)];
+  checking = true; render();
+  let plan = null;
+  try { plan = await api().plan(units); } catch {}
+  checking = false;
+  if (plan && plan.ok && plan.removals?.length) { leaving = {units, list: plan.removals}; render(); return; }
+  go(units, false);
+}
+
+async function go(units, accept) {
+  leaving = null;
   start(t("progress.installing"));
   $("p-cancel").classList.remove("hidden"); $("p-cancel").disabled = false;
-  const core = st.units.find(u => u.kind === "core").unit;
-  started(await api().install([core, ...[...picked].filter(u => u !== core)]));
+  started(await api().install(units, accept));
 }
 
 let lastRun = null;     // what run() started last (onDone asks about REFramework again after its own run)
@@ -506,7 +536,7 @@ function onDone(r) {
   } else {
     // a refusal (missing, not installed, in the way, busy, no room: exit 3-6, 8) says what to do; only a failure (1,
     // or none) is ours to report (REmix #428)
-    const refused = r && [3, 4, 5, 6, 8, 9].includes(r.code);
+    const refused = r && [3, 4, 5, 6, 8, 9, 10].includes(r.code);
     res.className = r && r.code === 7 || refused ? "result warn" : "result bad";
     res.textContent = r && r.code === 7 ? t("progress.cancelled")
                     : refused ? r.error : t("progress.failed", {error: (r && r.error) || "?"});
