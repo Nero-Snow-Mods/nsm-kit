@@ -13,6 +13,7 @@ NO_SPACE = 8        # not enough free space (checked before anything is written)
 NEWER = 9           # a newer version of the product is installed (DESIGN #13); --allow-older installs anyway
 LEAVES = 10         # an install would leave installed packs older than this release works with: they are listed;
                     # --accept-removals uninstalls them once the build succeeded (DESIGN #21)
+UNPLAYABLE = 11     # the parts picked of the packs aren't playable together (a part's needs, #50): nothing built
 
 
 class InstallError(Exception):

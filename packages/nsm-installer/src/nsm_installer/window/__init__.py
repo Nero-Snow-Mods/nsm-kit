@@ -98,6 +98,11 @@ def data_url(path):
     return f"data:image/{kind};base64," + base64.b64encode(path.read_bytes()).decode()
 
 
+def parts_args(parts):
+    """--parts arguments for the packs whose parts the player picked on their page (#50)."""
+    return [a for uid, ids in sorted((parts or {}).items()) if ids for a in ("--parts", f"{uid}={','.join(ids)}")]
+
+
 def fill(text, **values):
     """A string table entry with its {placeholders} filled; unknown ones are left as they are."""
     return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m.group(1), m.group(0))), text)
@@ -106,7 +111,7 @@ def fill(text, **values):
 class Api:
     """What the page calls (POST /api/<name>, only the names in CALLS); what happens comes back through _events."""
     CALLS = {"env", "status", "locate", "art", "busy", "plan", "install", "uninstall", "reframework_check", "reframework_pick",
-             "reframework", "remove_everything", "delete_build", "clear_cache", "move_data", "cancel", "get_log", "open", "report"}
+             "reframework", "remove_everything", "delete_build", "clear_cache", "move_data", "cancel", "get_log", "open", "report", "play"}
 
     def __init__(self, product_path, dev=False):
         self.product_path = str(Path(product_path).resolve())
@@ -198,7 +203,26 @@ class Api:
         game = st.get("game") or {}
         self._found = bool(st.get("ok") and game.get("found"))
         self._folders = {f for f in (game.get("path"), (st.get("build") or {}).get("path")) if f}
+        self._game = game if self._found else None
         return st
+
+    def play(self):
+        """PLAY (#52): start the target game, through Steam when it has a Steam app id (so Steam's own launch runs),
+        else its exe in its folder. Refused while anything runs here or the game already runs; the page also greys it
+        out until the core is installed. Returns whether it started."""
+        g, p = getattr(self, "_game", None), self.product
+        if p is None or not g or self._proc is not None or games.game_running(g["exe"]):
+            return False
+        app = p.target_game.get("steamAppId")
+        if app:
+            os.startfile(f"steam://rungameid/{int(app)}")
+        else:
+            exe = Path(g["path"]) / g["exe"]
+            if not exe.is_file():
+                return False
+            subprocess.Popen([str(exe)], cwd=str(exe.parent), close_fds=True)
+        self._say(f"> play: {g['title']}")
+        return True
 
     def locate(self, gid):
         """Locate...: a folder the player picks for a game of the product, remembered by `nsm-install locate` (DESIGN
@@ -225,19 +249,21 @@ class Api:
     def busy(self):
         return self._proc is not None
 
-    def plan(self, units):
+    def plan(self, units, parts=None):
         """What installing units would do, nothing written or built (install --dry-run): its "removals" are the packs
-        it would leave behind that this release doesn't work with (DESIGN #21), for the page to list before it starts."""
-        return self._no_game() or self._json(["install", *units, "--dry-run"])
+        it would leave behind that this release doesn't work with (DESIGN #21), for the page to list before it starts;
+        a pick of parts that isn't playable comes back refused (code 11, #50). parts: {pack: [part ids]}."""
+        return self._no_game() or self._json(["install", *units, "--dry-run", *parts_args(parts)])
 
-    def install(self, units, accept_removals=False):
+    def install(self, units, accept_removals=False, parts=None):
         """Install (and build) units, streaming progress events to the page; ends with onDone(result). accept_removals:
         the player saw the packs left behind and went on (DESIGN #21)."""
         # packaged, built files are hard linked from the build, not copied (REmix #194: 2 MB written, not 1.4 GB); a
         # build on another drive than the game falls back to copies, and a step never rewrites a linked file in place
         link = ["--link"] if frozen() else []
         accept = ["--accept-removals"] if accept_removals else []
-        return self._no_game() or self._start(["install", *units, "--events", "--cancel-on-stdin", *link, *accept])
+        return self._no_game() or self._start(["install", *units, "--events", "--cancel-on-stdin", *link, *accept,
+                                                *parts_args(parts)])
 
     def uninstall(self, units):
         return self._no_game() or self._start(["uninstall", *units, "--json"])

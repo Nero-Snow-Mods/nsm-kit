@@ -25,6 +25,7 @@ reruns only the stale ones. A step can be in any language: a Python script, a .N
 | `trace` | A Python step (`{python} <script.py> ...`) run under `nsm_installer.trace`, which reports every file it opens (REmix's step tracer). |
 | `writes` | Patterns in the build folder it may write. Default: its unit's built folders (a shared root's matching files only). A file written anywhere else fails the step. |
 | `seconds` | Its expected time on a typical PC, the bar's weight until this PC or the measured file has one. |
+| `parts` | The unit's parts this step builds (#50, DESIGN #22): it runs only when one of them is picked; a part no longer picked takes its steps' files out of the build (and the next install out of the game). Left out: a shared step, run for every pick. |
 | `released` | `false`: a dev-only step (#18). It runs only in a dev checkout's `--dev` run (`nsm-install ... --dev`, `nsm-window --dev`); a player's installer leaves it out of its product file, and `onlyUsed` doesn't ship its script. In a test package's test packs it ships and runs, as the pack does. A mod keeps it in step with its own data (REmix: its sheets' `released` cells, in its preflight). Default true. |
 
 Placeholders: `{python}` (the installer's Python), `{product}`, `{build}`, `{target}`, `{source}` (a pack's source
@@ -32,6 +33,9 @@ game only), `{unit}`. A step also gets `NSM_PROGRESS=1`, `NSM_BUILD`, `NSM_UNIT`
 `NSM_PRODUCT_ROOT` (the product file's folder) and `NSM_CACHE` (a folder beside the build for its own cache, kept
 between builds) in its environment, and `NSM_TEST=1` when its pack is a test pack (shipped by
 `nsm-package --test-packs`, so a step can build the pack's dev-only rows too, as REmix's `test_packs.json` did; #22);
+`NSM_PARTS` when only some of its unit's parts are picked (their ids, comma-separated; not set when every part is,
+so a whole pack builds as one without parts: #50), for a shared step to leave the others' rows out, with
+`NSM_STEP_PARTS` the step's own `parts` (empty for a shared step); a shared step reruns whenever the pick changes;
 and `NSM_STASH`: when a stale step reruns, the files it wrote last time wait there instead of
 being deleted, and the step may move any back into the build unchanged when it knows it would come out the same (its
 own ledger of inputs and code; `nsm_installer.stash.take(rel)` in Python, a rename elsewhere). A file moved back counts
@@ -53,6 +57,13 @@ with neither, for every earlier step, as one at a time does. It runs beside othe
 (a step with no `writes` runs alone). A step that failed beside another runs again on its own before the build fails;
 one whose new record says it uses the files of a step it ran beside runs again after it. Each step's stash is its own
 (`stash\<unit>\<n>`). The default, 1, runs the steps one at a time in their order.
+
+**Another unit's built files** (#50, REmix #2544): a file a step read in the build that is none of its unit's (not
+under its built roots, written by none of its steps) is kept in its record with its size and time, also when it wasn't
+there (`null`), and a build folder it listed that isn't its unit's with the names in it (`buildListings`). When that
+file changes, comes or goes, or those names change (another pack built, rebuilt with another pick, or uninstalled),
+the step is stale. So a step that makes something for every pack it finds reruns when one comes or goes, and an
+install rebuilds and reinstalls such an installed pack along with the packs it installs (its source game found).
 
 ## The `@@nsm` protocol
 

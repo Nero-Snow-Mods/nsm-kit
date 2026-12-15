@@ -41,7 +41,7 @@ import sys
 import threading
 import time
 
-from nsm_installer import engine, product as products, reframework as rf
+from nsm_installer import engine, picks, product as products, reframework as rf
 from nsm_installer.game import reframework_name
 from nsm_installer.meter import Meter
 from nsm_installer.errors import CANCELLED, FAILED, OK, USAGE, InstallError
@@ -120,6 +120,9 @@ def main(argv=None):
     building = argparse.ArgumentParser(add_help=False)
     building.add_argument("--build", help="the build folder (default: %%LOCALAPPDATA%%/<mod>/build)")
     building.add_argument("--source", action="append", help="a source game's folder: PATH or <pack>=PATH")
+    building.add_argument("--parts", action="append", metavar="PACK=A,B",
+                          help="the parts of a pack to install or build (PACK=all: every part); default: the parts "
+                               "installed, else every part")
     st = sub.add_parser("status", parents=[common, building], help="what is installed")
     st.add_argument("--quick", action="store_true", help="compare files by size only (no hashing)")
     ins = sub.add_parser("install", parents=[common, building], help="install or reinstall units")
@@ -190,14 +193,14 @@ def main(argv=None):
                 out = engine.install(prod, a.units, game_dir=a.game_dir, build=a.build, sources=a.source,
                                      force=a.force, allow_older=a.allow_older, dry_run=a.dry_run, link=a.link,
                                      dev=a.dev, build_units=not a.no_build, accept_removals=a.accept_removals,
-                                     log=say, progress=progress, cancel=cancel)
+                                     parts=picks.parse(a.parts), log=say, progress=progress, cancel=cancel)
             except KeyboardInterrupt:
                 cancel.set()
                 raise InstallError(CANCELLED, "cancelled") from None
         elif a.cmd == "build":
             try:
                 out = engine.build(prod, a.units, game_dir=a.game_dir, build=a.build, sources=a.source, full=a.full,
-                                   record_times=a.record_times, dev=a.dev, log=say,
+                                   record_times=a.record_times, dev=a.dev, parts=picks.parse(a.parts), log=say,
                                    meter=Meter(progress) if progress else None, cancel=cancel)
             except KeyboardInterrupt:
                 cancel.set()

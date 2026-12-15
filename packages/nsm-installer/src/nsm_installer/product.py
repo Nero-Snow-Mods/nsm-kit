@@ -3,6 +3,7 @@ Product the engine reads. `nsm-product validate <file>...` is the validator comm
 
 Everything a game, mod or pack has of its own is here as data; the engine has no REmix, RE4, DMC5 or Requiem in it."""
 import argparse
+import copy
 import json
 import os
 import re
@@ -94,6 +95,7 @@ def rule_errors(doc):
                            "same root, each with include (#32)")
     for u in units:
         out += step_errors(u, u is not doc.get("core") and u.get("sourceGame") is not None)
+    out += part_errors(doc)
     out += text_errors(doc)
     out += package_errors(doc)
     return out
@@ -124,6 +126,38 @@ def text_errors(doc):
     known |= {f"contents.{k}" for p in doc.get("packs", []) for k in p.get("contents") or {}}
     return [f"text: {k!r} is not a label of the window (window/text.json), a link's or a contents kind's"
             for k in doc.get("text") or {} if k not in known]
+
+
+def part_errors(doc):
+    """A pack's parts (issue #50): unique ids, each step's parts its own pack's, every part built by some step, and
+    needs that name a unit or a unit's part."""
+    out = []
+    units = {u.get("id"): u for u in [doc.get("core", {})] + list(doc.get("packs", []))}
+    for uid, u in units.items():
+        ids = [p.get("id") for p in u.get("parts") or []]
+        for i in sorted({i for i in ids if ids.count(i) > 1}):
+            out.append(f"{uid}: part {i!r} is listed twice")
+        used = set()
+        for n, s in enumerate(u.get("steps", []), 1):
+            for i in s.get("parts") or []:
+                used.add(i)
+                if i not in ids:
+                    out.append(f"{uid}: step {n} is for part {i!r}, which the unit doesn't list")
+        for i in ids:
+            if i not in used and u.get("steps") and next(p for p in u["parts"] if p.get("id") == i).get("released", True):
+                out.append(f"{uid}: part {i!r} has no step of its own (give a step its id in parts)")
+        if ids and u is doc.get("core"):
+            out.append("core: the core has no parts (a pack's parts are picked; the core installs whole)")
+        for p in u.get("parts") or []:
+            for group in p.get("needs") or []:
+                for ref in group:
+                    unit, _, part = ref.partition("/")
+                    other = units.get(unit)
+                    if other is None:
+                        out.append(f"{uid}: part {p.get('id')!r} needs {ref!r}: no unit {unit!r}")
+                    elif part and part not in [q.get("id") for q in other.get("parts") or []]:
+                        out.append(f"{uid}: part {p.get('id')!r} needs {ref!r}: {unit} has no part {part!r}")
+    return out
 
 
 STEP_PLACEHOLDERS = ("python", "product", "build", "target", "source", "unit")
@@ -189,6 +223,7 @@ class Unit:
         self.source_game = d.get("sourceGame")
         self.order = d.get("order")
         self.released = d.get("released", True)
+        self.with_core = bool(d.get("withCore"))     # installed and uninstalled with the core (#50)
         self.test = d.get("test", False)          # a dev pack shipped in a test package: its steps get NSM_TEST (#22)
         self.contents = d.get("contents")
         # the oldest product version of this pack this release still works with (DESIGN #21): an older one left out
@@ -200,6 +235,30 @@ class Unit:
         self.all_steps = list(d.get("steps", []))     # its build steps (steps.py, DESIGN #15), dev-only ones too
         # the steps a build runs: a dev-only step (`released: false`, #18) only in a dev checkout's --dev run
         self.steps = [s for s in self.all_steps if product.dev or s.get("released", True)]
+        # its parts a player may pick (issue #50); chosen: the ids picked, None when every part is (a whole pack)
+        self.parts = [p for p in d.get("parts") or [] if product.dev or p.get("released", True)]
+        self.chosen = None
+
+    def part_ids(self):
+        return [p["id"] for p in self.parts]
+
+    def choose(self, ids):
+        """This unit with only these parts picked: a copy whose steps are the shared ones and those of a picked part.
+        None, or every part: the whole unit. InstallError(USAGE) for an id it doesn't have, or an empty pick."""
+        if ids is None or not self.parts:
+            return self
+        ids = list(dict.fromkeys(ids))
+        if bad := [i for i in ids if i not in self.part_ids()]:
+            raise InstallError(USAGE, f"{self.title} ({self.id}) has no part {bad[0]!r} (its parts: "
+                                      f"{', '.join(self.part_ids())})")
+        if not ids:
+            raise InstallError(USAGE, f"no part of {self.title} picked: pick one at least, or uninstall the pack")
+        if set(ids) == set(self.part_ids()):
+            return self
+        u = copy.copy(self)
+        u.chosen = [i for i in self.part_ids() if i in ids]
+        u.steps = [s for s in self.steps if not s.get("parts") or set(s["parts"]) & set(ids)]
+        return u
 
     @property
     def is_core(self):

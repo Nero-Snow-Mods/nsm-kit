@@ -20,7 +20,12 @@
   h1 { font-size: 26px; margin: 0; letter-spacing: .5px; }
   h1 span { color: var(--accent2); }
   header img { height: 36px; }
+  /* PLAY (#52): centred on the window, in the header between the title and the links */
+  header { position: relative; }
+  #play { position: absolute; left: 50%; transform: translateX(-50%); }
+  #play button { padding: 8px 28px; font-weight: 700; letter-spacing: 0.08em; }
   .ver { color: var(--dim); font-size: 12px; }
+  h3 { font-size: 12px; color: var(--dim); margin: 12px 0 6px; font-weight: 600; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--dim); margin: 0 0 10px; font-weight: 600; }
   section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 14px; }
   .row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
@@ -82,6 +87,9 @@
                       font-size: 12px; line-height: 1.45; white-space: normal; box-shadow: 0 6px 18px #0008;
                       user-select: text; cursor: auto; }
   .tip:hover > .pop, .tip:focus-within > .pop { display: block; }
+  .tip.left > .pop { right: auto; left: 0; }
+  .tip.left > .i { width: 16px; height: 16px; font-size: 10px; vertical-align: middle; }
+  .sub.contents { white-space: normal; overflow: visible; }
   .result { margin-top: 8px; font-weight: 600; }
   .result.ok { color: var(--ok); } .result.bad { color: var(--bad); } .result.warn { color: var(--warn); }
   footer { display: flex; gap: 14px; align-items: center; color: var(--dim); font-size: 12px; margin-top: 4px; }
@@ -90,7 +98,7 @@
 </head>
 <body>
 <header><span id="logo"></span><h1 id="title"></h1><span class="ver" id="ver"></span>
-  <span class="grow"></span><span id="links" class="actions"></span></header>
+  <span class="grow"></span><span id="play"></span><span id="links" class="actions"></span></header>
 <section id="progress" class="hidden">
   <h2 id="p-title"></h2>
   <div class="bar"><div id="p-bar"></div></div>
@@ -124,6 +132,9 @@ const API = new Proxy({}, {get: (_, name) => (...args) => call(name, args)});
 const api = () => API;
 let env = {text: {}}, st = null, busy = false, picked = new Set(), prog = {}, art = {}, confirming = false;
 let leaving = null, checking = false;   // the packs an install would leave behind, shown before it starts (#48)
+// the parts picked per pack on its own page (#50): {pack: [part ids]}; a pack not in it keeps the pick installed.
+// choosing: the page shown ({unit, ticks: Set, error}), null on the main page
+let choices = {}, choosing = null;
 let rfr = null;     // REFramework in the game and a download of it found (reframework --check); null = not asked yet
 let rfErr = null;   // why the last REFramework install failed: shown in full in its row
 
@@ -170,6 +181,7 @@ window.addEventListener("beforeunload", e => { if (busy) { e.preventDefault(); e
     picked = new Set(check.slice(8).split(",").filter(Boolean));
     await install();
   }
+  if (check && check.startsWith("parts:")) choose(check.slice(6));     // a test's check: a pack's parts page
   if (check) {
     const buttons = [...$("app").querySelectorAll("button, input")].filter(b => !b.disabled)
                       .map(b => b.textContent.trim() || b.type);
@@ -255,12 +267,17 @@ function render() {
       <div class="sub wrap">${esc(st.error)}</div>
       <div class="actions" style="margin-top:12px"><button onclick="refresh()">${te("error.retry")}</button>
       <span class="note">${te("error.hint")}</span></div></section>`;
+    $("play").innerHTML = "";
     return fit();
   }
   const g = st.game, found = g.found, gv = {game: g.title, exe: g.exe};
-  const units = st.units || [], core = units.find(u => u.kind === "core"), packs = units.filter(u => u.kind === "pack");
+  const units = st.units || [], core = units.find(u => u.kind === "core");
+  // a pack that goes with the core (withCore, #50) is part of the core's row: no card, no tick
+  const packs = units.filter(u => u.kind === "pack" && !u.withCore), bound = units.filter(u => u.kind === "pack" && u.withCore);
   const rfs = st.reframework, rf = !rfs || (rfs.installed && !rfs.tooOld);
   const can = found && !busy && !g.running;     // nothing installs, repairs or uninstalls without the game (issue #3)
+  $("play").innerHTML = playButton(st, can, rf);
+  if (choosing) return partsPage(packs.find(p => p.unit === choosing.unit), can);
   let h = "";
   if ((st.problems || []).length && found)
     h += `<div class="problems">${st.problems.map(p => `<div>${esc(p)}</div>`).join("")}</div>`;
@@ -273,11 +290,14 @@ function render() {
     ${st.games?.[g.id]?.locate ? locateBtn(g.id) : ""}</div>`;
   if (found && rfs) h += `<div class="row"><div class="grow"><div class="name">REFramework</div>${rfRow(rf, rfs, gv)}</div>`;
   if (core) {
-    const coreBox = st.core.alone ? `<input type="checkbox" ${picked.has(core.unit) ? "checked" : ""} ${can && rf ? "" : "disabled"}
+    // with a pack of its own content (withCore) the core is always installed: no box to untick (#50)
+    const coreBox = st.core.alone && !bound.length ? `<input type="checkbox" ${picked.has(core.unit) ? "checked" : ""} ${can && rf ? "" : "disabled"}
       onchange="pick(${arg(core.unit)}, this.checked)">` : "";
     h += `<div class="row">${coreBox}<div class="grow"><div class="name">${esc(core.title)}</div>
-      <div class="sub">${te(st.core.alone ? "core.subAlone" : "core.sub", gv)}</div></div>
-      ${core.installed ? `<span class="badge ok">${te("badge.installedVersion", {version: core.version || ""})}</span>`
+      <div class="sub">${te(bound.length ? "core.subWith" : st.core.alone ? "core.subAlone" : "core.sub", gv)}</div>
+      ${bound.map(includes).join("")}</div>
+      ${core.installed && coreDue() ? `<span class="badge warn">${te("badge.updateReady")}</span>`
+        : core.installed ? `<span class="badge ok">${te("badge.installedVersion", {version: core.version || ""})}</span>`
                        : `<span class="badge">${te("badge.notInstalled")}</span>`}
       ${core.installed && st.core.alone ? `<button class="danger" onclick="run('uninstall', [${arg(core.unit)}])" ${can ? "" : "disabled"}>${te("button.uninstall")}</button>` : ""}</div>`;
   }
@@ -308,9 +328,10 @@ function render() {
       <input type="checkbox" ${picked.has(p.unit) ? "checked" : ""} ${sgFound && can && rf ? "" : "disabled"} onchange="pick(${arg(p.unit)}, this.checked)">
       ${thumb(sg && sg.found ? sg.id : null, true, sg && !sg.found ? sg.title : "")}
       <div class="grow"><div class="name">${esc(p.title)}</div>
-        ${includes(p)}
+        ${includes(p)}${pickedLine(p)}
         ${sg && !sg.found ? `<div class="sub wrap">${where}</div>` : about ? `<div class="sub" title="${about}${sg ? " " + where : ""}">${about}</div>` : ""}</div>
       ${sg && st.games?.[sg.id]?.locate ? locateBtn(sg.id) : ""}
+      ${(p.parts || []).length > 1 ? `<button onclick="choose(${arg(p.unit)})" ${can ? "" : "disabled"}>${te("parts.choose")}</button>` : ""}
       ${badge}
       ${p.installed ? `<button class="danger" onclick="run('uninstall', [${arg(p.unit)}])" ${can ? "" : "disabled"}>${te("button.uninstall")}</button>` : ""}
       ${p.built && !p.installed ? `<button class="danger" onclick="run('delete_build', ${arg(p.unit)})" ${can ? "" : "disabled"}
@@ -318,7 +339,8 @@ function render() {
     </div>`;
   }
   h += `</div>`;
-  const want = [...picked].filter(u => u !== core?.unit), n = want.length + (picked.has(core?.unit) ? 1 : 0);
+  const want = [...picked].filter(u => u !== core?.unit),
+        n = want.length + (picked.has(core?.unit) || (core && bound.length && coreDue()) ? 1 : 0);
   if (leaving) {
     const gvn = {...gv, name: env.name};
     h += `<div class="block" style="margin-top:14px"><div class="name">${te("leave.title")}</div>
@@ -403,6 +425,22 @@ window.addEventListener("focus", () => {
   refresh();
 });
 
+// PLAY (#52): starts the game once the core is installed and nothing runs (no install here, not the game itself);
+// after a start it looks again every few seconds until the game shows as running (Steam takes a while to start it)
+let launching = 0;
+function playButton(st, can, rf) {
+  const core = st.units?.find(u => u.kind === "core");
+  const on = can && rf && core?.installed && Date.now() > launching;
+  const tip = st.game?.running ? te("play.running") : !core?.installed ? te("play.notInstalled", {name: env.name}) : "";
+  return `<button class="primary" onclick="play()" ${on ? "" : "disabled"} title="${tip}">${te("play.go")}</button>`;
+}
+async function play() {
+  if (!(await api().play())) return refresh();
+  launching = Date.now() + 30000; render();
+  for (let i = 0; i < 10 && !st.game.running; i++) { await new Promise(ok => setTimeout(ok, 3000)); await refresh(); }
+  launching = 0; render(); watchGame();
+}
+
 // while the game runs every action waits on it: look again every few seconds, so its buttons come back once it has
 // closed (REmix, SJ 2026-11-30)
 let runningCheck = null;
@@ -411,7 +449,75 @@ function watchGame() {
   runningCheck = setTimeout(async () => { runningCheck = null; if (!busy) await refresh(); }, 3000);
 }
 
+// the core with packs of its own content (withCore): installed with every install, so Install counts it when it or
+// one of them is missing or has an update (#50)
+function coreDue() {
+  const core = st.units.find(u => u.kind === "core");
+  return !core.installed || st.units.some(u => u.withCore && (!u.installed || (u.build && u.build.current === false)));
+}
+
 function pick(unit, on) { on ? picked.add(unit) : picked.delete(unit); render(); }
+
+// ------------------------------------------------------------ a pack's parts (#50): its own page
+function pickOf(p) { return choices[p.unit] || p.picked || (p.parts || []).map(x => x.id); }
+
+function pickedLine(p) {
+  const all = (p.parts || []).length, n = all && pickOf(p).length;
+  return all > 1 && n < all ? `<div class="sub">${te("parts.some", {n, of: all})}</div>` : "";
+}
+
+function choose(unit) {
+  const p = st.units.find(u => u.unit === unit);
+  choosing = {unit, ticks: new Set(pickOf(p)), error: null, checking: false};
+  render();
+  document.body.scrollTo({top: 0});
+}
+
+
+function measure(m) {
+  // a size only: a build's time depends too much on the PC to say beforehand (REmix #2540, SpeakingJake 2026-12-15)
+  return m?.bytes != null ? te("parts.size", {size: gb(m.bytes)}) : te("parts.notMeasured");
+}
+
+function partsPage(p, can) {
+  const sg = p.sourceGame, noGame = sg && !sg.found && p.installed, c = choosing;
+  const kinds = [...new Set(p.parts.map(x => x.kind || ""))];
+  let h = `<section><h2>${te("parts.heading", {pack: p.title})}</h2><div class="sub wrap">${te("parts.body")}</div>`;
+  if (noGame) h += `<div class="problems"><div>${te("parts.needGame", {game: sg.title})}</div></div>`;
+  for (const k of kinds) {
+    if (kinds.length > 1 || k) h += `<h3>${k ? (env.text["parts.kind." + k] ?? env.text["contents." + k] ?? esc(k)) : ""}</h3>`;
+    for (const x of p.parts.filter(x => (x.kind || "") === k)) {
+      h += `<div class="row"><input type="checkbox" ${c.ticks.has(x.id) ? "checked" : ""} ${can && !noGame && !c.checking ? "" : "disabled"}
+          onchange="tick(${arg(x.id)}, this.checked)">
+        <div class="grow"><div class="name">${esc(x.title)}</div>
+          ${x.brings?.length ? `<div class="sub wrap">${te("parts.brings", {list: x.brings.join(", ")})}</div>` : ""}
+          <div class="sub">${measure(x)}</div></div></div>`;
+    }
+  }
+  if (p.shared) h += `<div class="sub wrap" style="margin-top:10px">${te("parts.shared", {what: measure(p.shared)})}</div>`;
+  const why = !c.ticks.size ? te("parts.none") : c.error ? esc(c.error) : "";
+  if (why) h += `<div class="problems" style="margin-top:10px"><div>${why}</div></div>`;
+  h += `<div class="actions" style="margin-top:14px">
+    <button class="primary" onclick="chosen()" ${c.ticks.size && can && !noGame && !c.checking ? "" : "disabled"}>${te(c.checking ? "parts.checking" : "parts.done")}</button>
+    <button onclick="choosing = null; render()">${te("parts.back")}</button></div></section>`;
+  $("app").innerHTML = h;
+  return fit();
+}
+
+function tick(id, on) { on ? choosing.ticks.add(id) : choosing.ticks.delete(id); choosing.error = null; render(); }
+
+// Done: the pick is checked as an install would check it (a dry run: needs met, nothing written), then kept and the
+// pack ticked for the next Install
+async function chosen() {
+  const p = st.units.find(u => u.unit === choosing.unit), ids = p.parts.map(x => x.id).filter(i => choosing.ticks.has(i));
+  const core = st.units.find(u => u.kind === "core").unit;
+  choosing.checking = true; render();
+  let r = null;
+  try { r = await api().plan([core, p.unit], {[p.unit]: ids}); } catch {}
+  choosing.checking = false;
+  if (r && r.ok === false && r.code === 11) { choosing.error = t("parts.unplayable", {why: r.error}); render(); return; }
+  choices[p.unit] = ids; picked.add(p.unit); choosing = null; render();
+}
 
 // Locate...: the player shows us a game's folder; remembered (nsm-install locate), then everything is looked at again
 async function locate(gid) {
@@ -424,10 +530,12 @@ async function locate(gid) {
 
 // what a pack holds, by kind (the product file's `contents`): labelled by the string table's contents.<kind>
 function includes(p) {
+  // an entry is a name, or {name, info}: the name with an (i) whose popup says what it needs (a DLC, #50)
+  const one = x => typeof x === "string" ? esc(x) : `${esc(x.name)} ${x.info ? `<span class="tip left"><span class="i"
+    tabindex="0">i</span><span class="pop"><div>${esc(x.info)}</div></span></span>` : ""}`;
   const parts = Object.entries(p.contents || {}).filter(([, v]) => v?.length)
-                      .map(([k, v]) => (env.text["contents." + k] ?? k) + ": " + v.join(", "));
-  const line = esc(parts.join("  ·  "));
-  return line ? `<div class="sub" title="${line}">${line}</div>` : "";
+                      .map(([k, v]) => esc(env.text["contents." + k] ?? k) + ": " + v.map(one).join(", "));
+  return parts.length ? `<div class="sub contents">${parts.join("  ·  ")}</div>` : "";
 }
 
 function start(title) {
@@ -453,17 +561,20 @@ async function install() {
   const units = [core, ...[...picked].filter(u => u !== core)];
   checking = true; render();
   let plan = null;
-  try { plan = await api().plan(units); } catch {}
+  try { plan = await api().plan(units, partsOf(units)); } catch {}
   checking = false;
   if (plan && plan.removals?.length) { leaving = {units, list: plan.removals}; render(); return; }
+  if (plan && plan.ok === false && plan.code === 11) { onDone(plan); return; }
   go(units, false);
 }
+
+function partsOf(units) { return Object.fromEntries(units.filter(u => choices[u]).map(u => [u, choices[u]])); }
 
 async function go(units, accept) {
   leaving = null;
   start(t("progress.installing"));
   $("p-cancel").classList.remove("hidden"); $("p-cancel").disabled = false;
-  started(await api().install(units, accept));
+  started(await api().install(units, accept, partsOf(units)));
 }
 
 let lastRun = null;     // what run() started last (onDone asks about REFramework again after its own run)

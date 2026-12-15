@@ -24,7 +24,7 @@ import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from nsm_installer import __version__, games, steps
+from nsm_installer import __version__, games, picks, steps
 from nsm_installer import files as F
 from nsm_installer.meter import Meter
 from nsm_installer.errors import (BUSY, CANCELLED, CONFLICT, FAILED, LEAVES, MISSING, NEWER, NO_SPACE, NOT_INSTALLED,
@@ -194,6 +194,8 @@ def _install_unit(game, unit, plan, origin, log, link, meter, cancel, old, dev):
               "files": [kept.get(rel) or {"path": rel, "size": None, "sha256": None} for rel in planned]}
     if plan.get("source"):
         record["source"] = {"game": unit.source_game, "path": str(plan["source"])}
+    if unit.parts:
+        record["parts"] = unit.chosen       # the parts picked (#50), remembered for the next install; null: every one
     F.write_json(game.record_path(unit.id), record)        # first: a run that dies here leaves a record to undo
     done, linked, written, wrote = len(kept), 0, [], 0
     linked += sum(1 for rel in kept if link and sources[rel][1])
@@ -253,8 +255,8 @@ def _install_unit(game, unit, plan, origin, log, link, meter, cancel, old, dev):
 # ------------------------------------------------------------------ install
 
 def install(product, units=None, *, game_dir=None, build=None, sources=None, force=False, allow_older=False,
-            dry_run=False, link=False, dev=False, build_units=True, accept_removals=False, log=lambda s: None,
-            progress=None, cancel=None):
+            dry_run=False, link=False, dev=False, build_units=True, accept_removals=False, parts=None,
+            log=lambda s: None, progress=None, cancel=None):
     """Install (or reinstall) units: the core's id, pack ids, or "all" (= nothing given: the core and every pack that
     has files or build steps). dev: a dev checkout's run (dev-only packs allowed, the index says so); a player's
     installer passes False and gets released packs only. link: a pack's built files hard linked to the build (on disk
@@ -265,7 +267,8 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
     An installed pack this install leaves as it is and that is older than this release works with (its worksWithFrom,
     DESIGN #21) refuses the install (LEAVES, the packs listed) unless accept_removals: then it is uninstalled once the
     build has succeeded, before anything is installed. A pack is never installed over an older core: the core comes
-    along."""
+    along. parts: {pack: [part ids] or None for every part}, the parts picked (#50); a pack not named keeps the pick
+    its install record remembers. A pick that isn't playable is refused (UNPLAYABLE) before anything is built."""
     game = find_target(product, game_dir)
     build = Path(build) if build else default_build(product, game.root)
     _need_reframework(product, game)
@@ -291,7 +294,13 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
             and core_rec.get("productVersion") != product.version):
         wanted.append(product.core.id)          # a pack never goes in over an older (or other) core
         log(f"{product.core.id}: installed {core_rec.get('productVersion')}, updated with the packs")
+    if product.core.id in wanted or core_rec:     # the packs that go with the core (withCore, #50)
+        for p in product.units()[1:]:
+            if p.with_core and (dev or p.released) and p.id not in wanted and (product.core.id in wanted
+                                                                              or p.id not in present):
+                wanted.append(p.id)
     todo = sorted({product.unit(u) for u in wanted}, key=lambda u: u.sort_key())
+    todo = picks.choose(product, todo, present, parts)
     packs = [u for u in todo if not u.is_core]
     given = _sources(sources, [p.id for p in packs], product.packs)
     found = {}
@@ -301,10 +310,17 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
         r = games.find(product, pack.source_game, given.get(pack.id))
         if not r["found"]:
             gtitle = product.game_title(pack.source_game)
+            had = present.get(pack.id)
+            repick = had is not None and picks.remembered(pack, had) != pack.chosen
             raise InstallError(MISSING, f"{gtitle} isn't installed on this PC (looked in: {'; '.join(r['tried'])}). "
-                                        f"The {pack.title} pack is made from your own copy of it: install it, or "
-                                        f"locate it (--source). Nothing was written.", pack=pack.id, tried=r["tried"])
+                                        + (f"Changing which parts of {pack.title} are installed builds them from your "
+                                           f"own copy of {gtitle}: install it, or locate it (--source). Uninstalling "
+                                           "the whole pack doesn't need it. Nothing was written." if repick else
+                                           f"The {pack.title} pack is made from your own copy of it: install it, or "
+                                           f"locate it (--source). Nothing was written."), pack=pack.id,
+                               tried=r["tried"], repick=repick)
         found[pack.id] = r["path"]
+    picks.check(product, todo, present)
     if packs and product.core not in todo and product.core.id not in present:
         raise InstallError(MISSING, f"{product.core.title} is not installed; install it with the pack (install "
                                     f"{product.core.id} {' '.join(p.id for p in packs)}, or install all). Nothing was "
@@ -322,6 +338,7 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
         return {"game": str(game.root), "build": str(build), "dryRun": True, "version": product.version,
                 "builds": {u: st["why"] for u, st in builds.items()}, "removals": removals,
                 "units": [{"unit": u.id, "title": u.title, "files": None, "reinstall": u.id in present, "overwrites": 0,
+                           **({"parts": u.chosen} if u.parts else {}),
                            **({"source": str(found[u.id])} if u.id in found else {})} for u in todo]}
     meter = Meter(progress) if progress else None
     if meter:
@@ -378,6 +395,8 @@ def _build_and_install(product, game, build, todo, builds, ctxs, present, found,
         steps.build(ctxs[uid], log, meter=meter, cancel=cancel)
         if meter:
             meter.part("build", uid, "done")
+    if not dry_run:
+        todo = todo + _followers(product, game, build, todo, present, found, log, cancel)
     present = game.installed() if builds else present
     wanted = [u.id for u in todo]
     if any(u.built_roots() for u in todo) and (stray := unowned(product, build)):
@@ -427,6 +446,7 @@ def _build_and_install(product, game, build, todo, builds, ctxs, present, found,
               "units": [{"unit": uid, "title": p["unit"].title, "files": len(p["sources"]), "reinstall": p["reinstall"],
                          "overwrites": len(p["changed"]) + len(p["foreign"]), "safetyCopies": len(p["foreign"]),
                          **({"leftAlone": p["leftAlone"]} if p["leftAlone"] else {}),
+                         **({"parts": p["unit"].chosen} if p["unit"].parts else {}),
                          **({"source": str(p["source"])} if p["source"] else {})} for uid, p in plan.items()]}
     if dry_run:
         return report
@@ -453,6 +473,39 @@ def _build_and_install(product, game, build, todo, builds, ctxs, present, found,
             if game.record(product.core.id) and product.index:
                 report["index"] = game.write_index(dev)
     return report
+
+
+def _followers(product, game, build, todo, present, found, log, cancel):
+    """The installed packs of this version, not being installed, whose last build read or listed another unit's built
+    files that have changed since (#50, REmix #2544: a pack that makes something for every pack it finds): rebuilt
+    (their stale steps) now and reinstalled with the install, with the parts they have. One whose source game isn't
+    found is left as it is, said in the log."""
+    out, ids = [], {u.id for u in todo}
+    for uid, rec in present.items():
+        unit = product.unit(uid)
+        if unit is None or uid in ids or unit.is_core or not unit.steps or rec.get("productVersion") != product.version:
+            continue
+        unit = unit.choose(picks.remembered(unit, rec))
+        stamp = steps.read_stamp(build, uid) or {}
+        if not any((r.get("reads") or {}).get("build") or r.get("buildListings") for r in stamp.get("steps", [])):
+            continue
+        source = None
+        if unit.source_game:
+            r = games.find(product, unit.source_game, (rec.get("source") or {}).get("path"))
+            if not r["found"]:
+                log(f"{uid}: uses files of the packs being installed, but {product.game_title(unit.source_game)} "
+                    "isn't found: left as it is")
+                continue
+            source = r["path"]
+        ctx = steps.Context(product, unit, build, game.root, source)
+        st = steps.state(ctx)
+        if st["current"] is not False:
+            continue
+        log(f"{uid}: {st['why']}; building it again with the packs being installed")
+        steps.build(ctx, log, cancel=cancel)
+        found[uid] = source
+        out.append(unit)
+    return out
 
 
 REASONS = {"notSelected": "not selected", "sourceMissing": "its game wasn't found",
@@ -559,7 +612,7 @@ def _space(game, plan, present, link, build):
 # ------------------------------------------------------------------ build
 
 def build(product, units=None, *, game_dir=None, build=None, sources=None, full=False, record_times=False, dev=False,
-          log=lambda s: None, meter=None, cancel=None):
+          parts=None, log=lambda s: None, meter=None, cancel=None):
     """Build units from their steps without installing (DESIGN #15): the stale steps, or every one with full. units:
     ids (default: every unit with build steps; dev-only packs only with dev). Each pack's source game must be found;
     the target game too when its steps read it. record_times: then write their times and sizes into the product's
@@ -575,6 +628,10 @@ def build(product, units=None, *, game_dir=None, build=None, sources=None, full=
             raise InstallError(USAGE, f"{uid!r} is not a unit of {product.name} with build steps (those: "
                                       f"{', '.join(x.id for x in product.units() if x.steps) or 'none'})")
         todo.append(u)
+    # the parts picked (#50): given, else the pick installed, else the last build's (its stamp), else every part
+    installed = Game(root, product).installed() if root else {}
+    last = {u.id: {"parts": (steps.read_stamp(build, u.id) or {}).get("parts")} for u in todo}
+    todo = picks.choose(product, todo, {**last, **installed}, parts)
     given = _sources(sources, [u.id for u in todo if not u.is_core], product.packs)
     ctxs = {}
     for u in todo:
@@ -672,6 +729,9 @@ def uninstall(product, units, *, game_dir=None, force=False, keep_changed=False,
                                installed=list(present))
     if core in wanted:
         wanted |= set(present)          # the core goes last, every pack before it
+    elif bound := sorted(u for u in wanted if (x := product.unit(u)) and x.with_core):
+        raise InstallError(USAGE, f"{', '.join(product.unit(u).title for u in bound)} goes with {product.core.title}: "
+                                  f"uninstall {core} to remove it. Nothing was removed.")
     if purge and set(present) - wanted:
         raise InstallError(USAGE, f"--purge removes player data with the whole mod: uninstall {core} (or all)")
     order = [u for u in present if u in wanted]
@@ -988,6 +1048,8 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
         u = {"unit": unit.id, "kind": unit.kind, "title": unit.title, "installed": m is not None,
              "released": unit.released, "bytes": product.measured(unit.id).get("bytes"),
              "worksWithFrom": unit.works_with_from}
+        if unit.with_core:
+            u["withCore"] = True            # shown on the core's row, never as a pack to tick (#50)
         source = None
         if not unit.is_core:
             u["built"] = unit.has_files(build)
@@ -1000,6 +1062,13 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
                                    "path": str(r["path"]) if r["found"] else None, "tried": r["tried"],
                                    "art": str(a) if a else None, "storeUrl": sg.get("storeUrl")}
                 source = r["path"] if r["found"] else None
+        if unit.parts:          # the parts a player may pick (#50), each with its measured size and time
+            sizes = steps.part_sizes(product, unit)
+            u["parts"] = [{**{k: p[k] for k in ("id", "title", "kind", "brings", "needs") if k in p},
+                           **sizes.get(p["id"], {})} for p in unit.parts]
+            u["shared"] = sizes.get("")
+            u["picked"] = picks.remembered(unit, m)
+            unit = unit.choose(u["picked"])
         if unit.steps:
             ctx = steps.Context(product, unit, build, game.root if game else None, source)
             u["build"] = steps.state(ctx)
