@@ -274,7 +274,8 @@ function render() {
   const units = st.units || [], core = units.find(u => u.kind === "core");
   // a pack that goes with the core (withCore, #50) is part of the core's row: no card, no tick
   const packs = units.filter(u => u.kind === "pack" && !u.withCore), bound = units.filter(u => u.kind === "pack" && u.withCore);
-  const rfs = st.reframework, rf = !rfs || (rfs.installed && !rfs.tooOld);
+  const rfs = st.reframework, rfOk = !rfs || (rfs.installed && !rfs.tooOld);
+  const dlcs = st.dlc || [], rf = rfOk && dlcs.every(d => d.ok);     // nothing installs without REFramework or a required DLC (#54)
   const can = found && !busy && !g.running;     // nothing installs, repairs or uninstalls without the game (issue #3)
   $("play").innerHTML = playButton(st, can, rf);
   if (choosing) return partsPage(packs.find(p => p.unit === choosing.unit), can);
@@ -288,7 +289,8 @@ function render() {
     ${!found ? `<span class="badge bad">${te("badge.notInstalled")}</span>`
       : g.running ? `<span class="badge warn">${te("game.running")}</span>` : `<span class="badge ok">${te("game.found")}</span>`}
     ${st.games?.[g.id]?.locate ? locateBtn(g.id) : ""}</div>`;
-  if (found && rfs) h += `<div class="row"><div class="grow"><div class="name">REFramework</div>${rfRow(rf, rfs, gv)}</div>`;
+  if (found && rfs) h += `<div class="row"><div class="grow"><div class="name">REFramework</div>${rfRow(rfOk, rfs, gv)}</div>`;
+  if (found) h += dlcs.map((d, i) => dlcRow(d, i, gv)).join("");
   if (core) {
     // with a pack of its own content (withCore) the core is always installed: no box to untick (#50)
     const coreBox = st.core.alone && !bound.length ? `<input type="checkbox" ${picked.has(core.unit) ? "checked" : ""} ${can && rf ? "" : "disabled"}
@@ -415,6 +417,19 @@ function rfRow(rf, rfs, gv) {
   return out + `</div>${side}`;
 }
 const fileName = p => String(p).split(/[\\/]/).pop();
+// a DLC the mod needs (requiredDlc, #54): there, or what is missing and how to get it; Check again looks once more
+function dlcRow(d, i, gv) {
+  const v = {...gv, dlc: d.name};
+  const dis = busy ? "disabled" : "";
+  const name = `<div class="name">${esc(d.name)}${d.free ? ` <span class="note">${te("dlc.free")}</span>` : ""}</div>`;
+  if (d.ok) return `<div class="row"><div class="grow">${name}<div class="sub">${te("dlc.ok", v)}</div></div>
+    <span class="badge ok">${te("badge.installed")}</span></div>`;
+  const how = d.disabled && !d.missing.length ? te("dlc.disabled", v) : te("dlc.missing", v) + (d.storeUrl ? " " + te("dlc.getHint", v) : "");
+  return `<div class="row"><div class="grow">${name}<div class="sub wrap">${how}</div></div>
+    <span class="badge bad">${te(d.disabled && !d.missing.length ? "badge.off" : "badge.missing")}</span>
+    ${d.storeUrl ? `<button onclick="api().open('dlc:${i}')">${te("dlc.get")}</button>` : ""}
+    <button onclick="refresh()" ${dis}>${te("reframework.checkAgain")}</button></div>`;
+}
 async function pickRf() { const p = await api().reframework_pick(); if (p) run("reframework", p); }
 
 // back in the window: what changed meanwhile shows on its own (the game closed or installed, REFramework downloaded in

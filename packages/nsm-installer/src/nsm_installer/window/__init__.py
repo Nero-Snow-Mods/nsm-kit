@@ -347,6 +347,10 @@ class Api:
             url = ORG["url"]
         elif kind == "store" and p and arg in p.games:
             url = p.games[arg].get("storeUrl")
+        elif kind == "dlc" and p and arg.isdigit() and int(arg) < len(need := p.target_game.get("requiredDlc") or []):
+            d = need[int(arg)]          # a required DLC's store page (#54)
+            url = d.get("storeUrl") or (f"https://store.steampowered.com/app/{d['steamAppId']}/"
+                                        if d.get("steamAppId") else None)
         elif kind in ("credit", "notice") and arg.isdigit() and int(arg) < len(d.get("credits") or []):
             c = d["credits"][int(arg)]
             if kind == "credit":

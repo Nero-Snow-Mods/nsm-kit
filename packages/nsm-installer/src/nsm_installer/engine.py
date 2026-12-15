@@ -85,6 +85,26 @@ def _need_reframework(product, game):
                                     f"from {spec['page']}. Nothing was written.", minBuild=need, build=build)
 
 
+def dlc_message(product, game, dlc):
+    """A missing required DLC in plain words: what, and how to get it (issue #54)."""
+    gname = product.target_game["name"]
+    what = f"{dlc['name']} ({'a free ' if dlc['free'] else 'a '}DLC for {gname})"
+    if dlc["disabled"] and not dlc["missing"]:
+        how = (f"it is turned off in Steam: in your Steam library, right-click {gname}, Properties..., DLC, and tick "
+               f"{dlc['name']}")
+    else:
+        how = ("it isn't installed" + (f": get it on its Steam page ({dlc['storeUrl']}), then make sure it is ticked "
+                                       f"in Steam under {gname}'s Properties..., DLC, and let Steam download it"
+                                       if dlc["storeUrl"] else ""))
+    return f"{product.name} needs {what}, and {how}."
+
+
+def _need_dlc(product, game):
+    if gone := [d for d in game.dlc() if not d["ok"]]:
+        raise InstallError(MISSING, " ".join(dlc_message(product, game, d) for d in gone) + " Nothing was written.",
+                           dlc=gone)
+
+
 def _not_running(product):
     exe = product.target_game["exe"]
     if games.game_running(exe):
@@ -272,6 +292,7 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
     game = find_target(product, game_dir)
     build = Path(build) if build else default_build(product, game.root)
     _need_reframework(product, game)
+    _need_dlc(product, game)
     present = game.installed()
     if (have := game.newest_version()) and newer(have, product.version) and not allow_older:
         raise InstallError(NEWER, f"{product.name} {have} is installed, newer than this installer's {product.version}. "
@@ -1038,6 +1059,9 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
         if game:
             out["reframework"].update(installed=not game.reframework_missing(), missing=game.reframework_missing(),
                                       build=game.reframework_build(), tooOld=bool(game.reframework_too_old()))
+    if game:
+        out["dlc"] = [{**d, "message": None if d["ok"] else dlc_message(product, game, d)}
+                      for d in game.dlc()]          # required DLC (#54): the window's row for each
     present = game.installed() if game else {}
     pack_ids = [p.id for p in product.units()[1:]]
     given = _sources(sources, pack_ids, product.packs) if sources else {}

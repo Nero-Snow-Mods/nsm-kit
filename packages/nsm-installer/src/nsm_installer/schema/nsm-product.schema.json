@@ -41,6 +41,15 @@
    "pattern": "^[^\\\\/:*?\"<>|]+$",
    "description": "The mod's folder under %LOCALAPPDATA% (its settings, remembered game folders, build data). Default: the id."
   },
+  "formerDataFolders": {
+   "type": "array",
+   "items": {
+    "type": "string",
+    "pattern": "^[^\\\\/:*?\"<>|]+$"
+   },
+   "uniqueItems": true,
+   "description": "Names dataFolder had before (issue #53). A data folder found under one of them (in %LOCALAPPDATA%, at the game drive's root, or the player's pick) is renamed to dataFolder, so a renamed mod keeps the player's build, stamps, cache and settings."
+  },
   "links": {
    "type": "object",
    "additionalProperties": {
@@ -545,6 +554,46 @@
       "type": "string"
      },
      "description": "Folders to try after the stores (absolute)."
+    },
+    "requiredDlc": {
+     "type": "array",
+     "description": "DLC the mod needs in this game (issue #54). Checked for the target game before every install: each file must be in the game's folder, and a Steam DLC must not be unticked in Steam (its appmanifest's UserConfig DisabledDLC). Missing, the window says what is missing and how to get it, and nothing installs.",
+     "items": {
+      "type": "object",
+      "required": [
+       "name",
+       "files"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "name": {
+        "type": "string",
+        "minLength": 1,
+        "description": "What the player knows it as (\"The Mercenaries\")."
+       },
+       "free": {
+        "type": "boolean",
+        "description": "A free DLC: the window says so."
+       },
+       "steamAppId": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Its Steam app id: checked against DisabledDLC, and its store page is https://store.steampowered.com/app/<id>/ unless storeUrl says otherwise."
+       },
+       "storeUrl": {
+        "type": "string",
+        "pattern": "^https://"
+       },
+       "files": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+         "$ref": "#/$defs/path"
+        },
+        "description": "Files the DLC puts in the game's folder (relative to it), each checked to be there."
+       }
+      }
+     }
     }
    }
   },
