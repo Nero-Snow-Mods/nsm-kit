@@ -328,3 +328,48 @@ def test_install_lists_the_packs_it_would_leave_behind(world):
     assert "Continue" in shown["enabled"] and "Go back" in shown["enabled"], shown
     assert "is needed to build or update this pack, not to play it" in text, text
     assert w.record("p2") == before and w.record("base")["productVersion"] == "1.0.0"     # nothing installed
+
+
+def test_a_packs_parts_page_and_the_pick_it_sends(world):
+    """Issue #50: a pack with parts gets "Choose what to install"; its page lists each part with what it brings and its
+    measured size; Done checks the pick with a dry run (an unplayable one comes back with code 11); Install sends the
+    pick (--parts) and the record remembers it."""
+    import json as js
+    from test_parts import STEP, run
+    from conftest import write
+    from nsm_installer import engine
+    w = world
+    w.reframework()
+    write(w.mod, {"fake/part_step.py": STEP})
+    doc = js.loads((w.mod / "nsm-product.json").read_text(encoding="utf-8"))
+    doc["packs"][0]["parts"] = [{"id": "a", "title": "Hero", "kind": "characters", "brings": ["Sword"]},
+                                {"id": "b", "title": "Town", "kind": "stages", "needs": [["p2"]]}]
+    doc["packs"][0]["steps"] = [run("a1", ["a"]), run("b1", ["b"]), run("shared")]
+    w.save(doc)
+    import os
+    os.environ["FAKE_STEP_LOG"] = str(w.tmp / "ran")
+    engine.locate(w.product, "tgt", w.game)
+    engine.locate(w.product, "src1", w.src1)
+    engine.locate(w.product, "src2", w.src2)
+    w.build.rename(w.tmp / "LocalAppData" / "DemoMod" / "build")
+    w.build = w.tmp / "LocalAppData" / "DemoMod" / "build"
+    import shutil
+    shutil.rmtree(w.build / "natives/stm/_Demo/p1")
+    r = Running(w)
+    try:
+        assert r.call("status")["game"]["found"]      # as the page does first: the window knows the game is there
+        bad = r.call("plan", ["base", "p1"], {"p1": ["b"]})
+        assert bad["ok"] is False and bad["code"] == 11 and "Town needs Pack Two" in bad["error"], bad
+        assert r.call("install", ["base", "p1"], False, {"p1": ["a"]}) is True
+        assert r.done()["ok"] is True
+        assert w.record("p1")["parts"] == ["a"]
+        st = r.call("status")
+        p1 = next(u for u in st["units"] if u["unit"] == "p1")
+        assert p1["picked"] == ["a"] and [x["title"] for x in p1["parts"]] == ["Hero", "Town"]
+        if window.edge():
+            shown = window.self_check(r.api, r.url, timeout=60, check="parts:p1")
+            text = shown["text"]
+            assert "choose what to install: pack one" in text.lower() and "With Sword" in text and "Town" in text, text
+            assert "Done" in shown["enabled"] and "Back" in shown["enabled"], shown
+    finally:
+        r.close()

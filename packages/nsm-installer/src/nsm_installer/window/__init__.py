@@ -98,6 +98,11 @@ def data_url(path):
     return f"data:image/{kind};base64," + base64.b64encode(path.read_bytes()).decode()
 
 
+def parts_args(parts):
+    """--parts arguments for the packs whose parts the player picked on their page (#50)."""
+    return [a for uid, ids in sorted((parts or {}).items()) if ids for a in ("--parts", f"{uid}={','.join(ids)}")]
+
+
 def fill(text, **values):
     """A string table entry with its {placeholders} filled; unknown ones are left as they are."""
     return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m.group(1), m.group(0))), text)
@@ -225,19 +230,21 @@ class Api:
     def busy(self):
         return self._proc is not None
 
-    def plan(self, units):
+    def plan(self, units, parts=None):
         """What installing units would do, nothing written or built (install --dry-run): its "removals" are the packs
-        it would leave behind that this release doesn't work with (DESIGN #21), for the page to list before it starts."""
-        return self._no_game() or self._json(["install", *units, "--dry-run"])
+        it would leave behind that this release doesn't work with (DESIGN #21), for the page to list before it starts;
+        a pick of parts that isn't playable comes back refused (code 11, #50). parts: {pack: [part ids]}."""
+        return self._no_game() or self._json(["install", *units, "--dry-run", *parts_args(parts)])
 
-    def install(self, units, accept_removals=False):
+    def install(self, units, accept_removals=False, parts=None):
         """Install (and build) units, streaming progress events to the page; ends with onDone(result). accept_removals:
         the player saw the packs left behind and went on (DESIGN #21)."""
         # packaged, built files are hard linked from the build, not copied (REmix #194: 2 MB written, not 1.4 GB); a
         # build on another drive than the game falls back to copies, and a step never rewrites a linked file in place
         link = ["--link"] if frozen() else []
         accept = ["--accept-removals"] if accept_removals else []
-        return self._no_game() or self._start(["install", *units, "--events", "--cancel-on-stdin", *link, *accept])
+        return self._no_game() or self._start(["install", *units, "--events", "--cancel-on-stdin", *link, *accept,
+                                                *parts_args(parts)])
 
     def uninstall(self, units):
         return self._no_game() or self._start(["uninstall", *units, "--json"])

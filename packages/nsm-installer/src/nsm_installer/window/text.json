@@ -124,5 +124,22 @@
  "credits.none": "No third-party code or tools.",
  "credits.license": "Licence: {license}",
  "credits.page": "Website",
- "credits.notice": "Licence notice"
+ "credits.notice": "Licence notice",
+ "parts.choose": "Choose what to install",
+ "parts.some": "{n} of {of} parts picked",
+ "parts.heading": "Choose what to install: {pack}",
+ "parts.body": "Tick what you want. Each part brings what it needs with it. You can come back and change this later: only what you tick or untick is added or removed.",
+ "parts.brings": "With {list}",
+ "parts.size": "About {size}",
+ "parts.time": "about {time} to build",
+ "parts.notMeasured": "size not measured yet",
+ "parts.shared": "Every pick also builds the pack's shared files: {what}.",
+ "parts.done": "Done",
+ "parts.back": "Back",
+ "parts.none": "Tick one part at least. To remove the whole pack, use Uninstall on its card.",
+ "parts.checking": "Checking...",
+ "parts.unplayable": "This pick can't be played: {why}",
+ "parts.needGame": "Changing the parts of this pack builds them again from your own copy of {game}, which isn't installed. Uninstalling the whole pack doesn't need it.",
+ "parts.kind.characters": "Characters",
+ "parts.kind.stages": "Stages"
 }

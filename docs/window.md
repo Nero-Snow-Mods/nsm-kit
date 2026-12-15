@@ -24,6 +24,11 @@ nsm-window --check out.json                               # draw it in headless 
   top, the log and footer at the bottom, and the packs taking the height between, their list scrolling in its own
   box (a redraw keeps where the player scrolled it). Only when that list is at its least (three and a half rows) and
   still doesn't fit does the window scroll. It opens sized to show every pack, up to 92% of the screen.
+- **A pack's parts** (DESIGN #22): a pack with two parts or more has **Choose what to install**, its own page: each
+  part by kind, with what it brings and its measured size and build time (`build.measured`'s `stepBytes` and
+  `seconds`), and what every pick builds besides. Done checks the pick with a dry run (an unplayable one is said on the
+  page, exit 11) and ticks the pack; Install sends it (`--parts`). The card says how many parts are picked when not
+  all. Changing the parts of an installed pack whose game isn't found is greyed out, saying why; Uninstall still works.
 - **Space**: the build folder and its drive's free space, Change... (`move-data`: a folder the player picks, the
   build data moved into `<it>\<dataFolder>`), and Remove everything (`remove-everything`: the whole mod uninstalled with
   its player data, then every build and the remembered settings: nothing is left, DESIGN #19). A pack built and not
