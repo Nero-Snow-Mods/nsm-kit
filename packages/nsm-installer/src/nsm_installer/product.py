@@ -223,6 +223,7 @@ class Unit:
         self.source_game = d.get("sourceGame")
         self.order = d.get("order")
         self.released = d.get("released", True)
+        self.with_core = bool(d.get("withCore"))     # installed and uninstalled with the core (#50)
         self.test = d.get("test", False)          # a dev pack shipped in a test package: its steps get NSM_TEST (#22)
         self.contents = d.get("contents")
         # the oldest product version of this pack this release still works with (DESIGN #21): an older one left out

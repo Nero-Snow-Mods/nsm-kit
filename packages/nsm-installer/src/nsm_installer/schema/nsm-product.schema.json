@@ -654,6 +654,14 @@
      "type": "boolean",
      "description": "false: a dev-only pack, left out of the player's installer (REmix DESIGN #94). Default true."
     },
+    "notice": {
+     "type": "string",
+     "description": "A line the window shows with the pack, in the player's words: what it needs that the installer can't give (a DLC of the game, #50). {name} is the mod's name."
+    },
+    "withCore": {
+     "type": "boolean",
+     "description": "true: the mod's own content kept as a pack (its own folders, load order and menus) that is part of the core for the player (#50): installed whenever the core is, uninstalled only with it; the window shows it on the core's row, not as a pack to tick. Default false."
+    },
     "test": {
      "type": "boolean",
      "description": "Written by nsm-package only, never by hand: a dev pack shipped in a test package (--test-packs). Its steps run with NSM_TEST=1, so a step can build its dev-only rows too (#22)."

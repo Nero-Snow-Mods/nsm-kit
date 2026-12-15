@@ -23,8 +23,15 @@ build); a player may want one character of it, or one stage.
 - **Playable:** a part's `needs` are groups that must each be met by one alternative: a unit being installed or
   installed, or `<unit>/<part>` picked in it. A pick that fails is refused before anything is built (exit 11,
   `unplayable`); the window's Done runs the same check as a dry run.
-- **Sizes:** `--record-times` keeps each step's built bytes (`stepBytes`); a part's size and time are its steps'
-  (a step for several parts counts in each), the shared steps' are given apart.
+- **Sizes:** `--record-times` keeps each step's built bytes (`stepBytes`); a part's size is its steps' (a step for
+  several parts counts in each), the shared steps' are given apart. **No build time is shown beforehand**: it depends
+  too much on the PC, and the measured one is a reference machine's (REmix's SpeakingJake, 2026-12-15); the progress
+  bar's time left, worked out from the run's own pace, stays.
+- **A mod's own content as a pack (`withCore`):** a pack that is part of the core for the player (its own folders,
+  load order and menus, REmix's `re4`): installed whenever the core is (an install of the core, or any install while
+  the core is in and it isn't), uninstalled only with the core (asked alone: USAGE); the window shows it on the core's
+  row, never as a pack to untick. A `notice` on a pack is a line the window shows with it: what it needs that no
+  install gives (a DLC of the game).
 - **Another unit's build** (REmix #2544): a step's reads in the build that are none of its unit's are recorded with
   size and time (missing ones too), and the build folders it listed that aren't its unit's with their names; a change
   makes the step stale. A step that makes something for every pack it finds then reruns when a pack comes, goes or is
@@ -34,6 +41,9 @@ build); a player may want one character of it, or one stage.
   the log.
 
 ## Rejected
+- **A part's build time on the page:** a reference machine's minutes mislead a slower PC (and a faster one).
+- **The mod's own content as a pack the player may untick:** without it the mod's own characters and modes are gone
+  and other packs that lean on it misbehave.
 - **Parts as units of their own:** each would need its own record, files and source game; a part's files and its
   pack's shared tables are one build.
 - **Single items (an enemy, a weapon) as parts:** the number of mixes to test grows too fast; the mod keeps parts

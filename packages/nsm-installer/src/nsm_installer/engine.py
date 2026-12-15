@@ -294,6 +294,11 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
             and core_rec.get("productVersion") != product.version):
         wanted.append(product.core.id)          # a pack never goes in over an older (or other) core
         log(f"{product.core.id}: installed {core_rec.get('productVersion')}, updated with the packs")
+    if product.core.id in wanted or core_rec:     # the packs that go with the core (withCore, #50)
+        for p in product.units()[1:]:
+            if p.with_core and (dev or p.released) and p.id not in wanted and (product.core.id in wanted
+                                                                              or p.id not in present):
+                wanted.append(p.id)
     todo = sorted({product.unit(u) for u in wanted}, key=lambda u: u.sort_key())
     todo = picks.choose(product, todo, present, parts)
     packs = [u for u in todo if not u.is_core]
@@ -724,6 +729,9 @@ def uninstall(product, units, *, game_dir=None, force=False, keep_changed=False,
                                installed=list(present))
     if core in wanted:
         wanted |= set(present)          # the core goes last, every pack before it
+    elif bound := sorted(u for u in wanted if (x := product.unit(u)) and x.with_core):
+        raise InstallError(USAGE, f"{', '.join(product.unit(u).title for u in bound)} goes with {product.core.title}: "
+                                  f"uninstall {core} to remove it. Nothing was removed.")
     if purge and set(present) - wanted:
         raise InstallError(USAGE, f"--purge removes player data with the whole mod: uninstall {core} (or all)")
     order = [u for u in present if u in wanted]
@@ -1040,6 +1048,10 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
         u = {"unit": unit.id, "kind": unit.kind, "title": unit.title, "installed": m is not None,
              "released": unit.released, "bytes": product.measured(unit.id).get("bytes"),
              "worksWithFrom": unit.works_with_from}
+        if unit.d.get("notice"):
+            u["notice"] = unit.d["notice"].replace("{name}", product.name)
+        if unit.with_core:
+            u["withCore"] = True            # shown on the core's row, never as a pack to tick (#50)
         source = None
         if not unit.is_core:
             u["built"] = unit.has_files(build)

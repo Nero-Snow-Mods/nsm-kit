@@ -24,6 +24,8 @@ nsm-window --check out.json                               # draw it in headless 
   top, the log and footer at the bottom, and the packs taking the height between, their list scrolling in its own
   box (a redraw keeps where the player scrolled it). Only when that list is at its least (three and a half rows) and
   still doesn't fit does the window scroll. It opens sized to show every pack, up to 92% of the screen.
+- **A pack that goes with the core** (`withCore`) has no card: the core's row says it includes it, with its contents
+  and notice. A pack's `notice` (a DLC it needs) is shown on its card.
 - **A pack's parts** (DESIGN #22): a pack with two parts or more has **Choose what to install**, its own page: each
   part by kind, with what it brings and its measured size and build time (`build.measured`'s `stepBytes` and
   `seconds`), and what every pick builds besides. Done checks the pick with a dry run (an unplayable one is said on the
