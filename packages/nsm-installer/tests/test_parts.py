@@ -21,7 +21,9 @@ log.mkdir(exist_ok=True)
 import time
 (log / f"{time.time_ns():020d}-{name}").write_text(name, encoding="utf-8")
 if name == "shared":
-    (d / "table.user.2").write_text(os.environ.get("NSM_PARTS", "-"), encoding="utf-8")
+    (d / "table.user.2").write_text(os.environ.get("NSM_PARTS", "-") + os.environ.get("NSM_STEP_PARTS", ""), encoding="utf-8")
+elif os.environ.get("NSM_STEP_PARTS", "x") not in ("x", "a", "b", "a,b"):
+    sys.exit("a part step's NSM_STEP_PARTS: " + os.environ["NSM_STEP_PARTS"])
 else:
     (d / f"{name}.user.2").write_text(name, encoding="utf-8")
 """

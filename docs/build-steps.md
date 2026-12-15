@@ -34,8 +34,8 @@ game only), `{unit}`. A step also gets `NSM_PROGRESS=1`, `NSM_BUILD`, `NSM_UNIT`
 between builds) in its environment, and `NSM_TEST=1` when its pack is a test pack (shipped by
 `nsm-package --test-packs`, so a step can build the pack's dev-only rows too, as REmix's `test_packs.json` did; #22);
 `NSM_PARTS` when only some of its unit's parts are picked (their ids, comma-separated; not set when every part is,
-so a whole pack builds as one without parts: #50), for a shared step to leave the others' rows out; a shared step
-reruns whenever the pick changes;
+so a whole pack builds as one without parts: #50), for a shared step to leave the others' rows out, with
+`NSM_STEP_PARTS` the step's own `parts` (empty for a shared step); a shared step reruns whenever the pick changes;
 and `NSM_STASH`: when a stale step reruns, the files it wrote last time wait there instead of
 being deleted, and the step may move any back into the build unchanged when it knows it would come out the same (its
 own ledger of inputs and code; `nsm_installer.stash.take(rel)` in Python, a rename elsewhere). A file moved back counts

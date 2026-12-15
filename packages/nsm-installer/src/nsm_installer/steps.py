@@ -813,7 +813,10 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
         def work():
             err = None
             try:
-                err = run(i, {**env, "NSM_STASH": str(own)})
+                step_env = {**env, "NSM_STASH": str(own)}
+                if "NSM_PARTS" in env:      # a pick (#50): the step's own parts, empty for a shared step
+                    step_env["NSM_STEP_PARTS"] = ",".join(steps[i].get("parts") or [])
+                err = run(i, step_env)
             except BaseException as e:      # the runner's own failure: raised in the build's thread
                 err = e
             finally:
