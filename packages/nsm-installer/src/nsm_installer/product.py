@@ -24,6 +24,27 @@ def schema():
                       .read_text(encoding="utf-8"))
 
 
+STORE_HOSTS = {"store.steampowered.com": "Steam", "store.epicgames.com": "Epic Games Store",
+               "www.epicgames.com": "Epic Games Store", "www.gog.com": "GOG", "apps.microsoft.com": "Microsoft Store",
+               "www.xbox.com": "Xbox"}
+
+
+def stores(spec):
+    """Where a game, a DLC or a pack's character or stage can be bought or got (issue #56): [{name, url}], from its
+    `stores`, else its `storeUrl` (named by its host), else its `steamAppId`'s Steam page. Only stores whose copy the
+    mod works with belong in the product file: a link is a promise that the copy bought there will do."""
+    if not isinstance(spec, dict):
+        return []
+    if spec.get("stores"):
+        return [{"name": s["name"], "url": s["url"]} for s in spec["stores"]]
+    if url := spec.get("storeUrl"):
+        host = re.sub(r"^https://([^/]+).*$", r"\1", url).lower()
+        return [{"name": STORE_HOSTS.get(host, host), "url": url}]
+    if spec.get("steamAppId"):
+        return [{"name": "Steam", "url": f"https://store.steampowered.com/app/{spec['steamAppId']}/"}]
+    return []
+
+
 def _semver(v):
     """'1.2.3' or '1.2.3-beta.1' -> a sortable key; a pre-release sorts before its release."""
     core, _, pre = v.partition("-")

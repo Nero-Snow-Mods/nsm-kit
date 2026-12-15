@@ -118,3 +118,40 @@ def test_dlc_turned_off_in_steam_refuses_install(world):
 def test_no_required_dlc_no_row(world):
     w = world
     assert w.status()["dlc"] == []
+
+
+def test_stores_named_and_resolved_by_place(world):
+    """Store links (#56): a game's stores, else its storeUrl by host, else its Steam page; the window opens one only
+    by where it sits."""
+    from nsm_installer import product as products
+    from nsm_installer.window import shop_url
+    w = world
+    assert products.stores({"storeUrl": "https://www.gog.com/game/x"}) == [{"name": "GOG",
+                                                                             "url": "https://www.gog.com/game/x"}]
+    assert products.stores({"steamAppId": 5})[0] == {"name": "Steam", "url": "https://store.steampowered.com/app/5/"}
+    assert products.stores({}) == [] and products.stores("a name") == []
+    two = [{"name": "Steam", "url": "https://store.steampowered.com/app/7/"},
+           {"name": "Epic Games Store", "url": "https://store.epicgames.com/p/src-one"}]
+    w.edit(games={**w.product.games, "src1": {**w.product.games["src1"], "stores": two}})
+    packs = [{**p, "contents": {"characters": ["A", {"name": "B", "info": "Needs a DLC.", "stores": two[:1]}]}}
+             if p["id"] == "p1" else p for p in w.product.d["packs"]]
+    w.edit(packs=packs)
+    assert shop_url(w.product, "game:src1:1") == two[1]["url"]
+    assert shop_url(w.product, "part:p1:characters:1:0") == two[0]["url"]
+    for bad in ("game:src1:2", "game:nope:0", "part:p1:characters:0:0", "part:zz:characters:1:0", "dlc:0:0", "x", ""):
+        assert shop_url(w.product, bad) is None, bad
+    s = w.status()
+    assert next(u for u in s["units"] if u["unit"] == "p1")["sourceGame"]["stores"] == two
+
+
+def test_dlc_stores_in_message(world):
+    w = world
+    dlc_world(w)
+    tgt = w.product.d["target"]
+    g = w.product.games[tgt]
+    g["requiredDlc"][0]["stores"] = [{"name": "Steam", "url": "https://store.steampowered.com/app/101/"},
+                                     {"name": "GOG", "url": "https://www.gog.com/dlc"}]
+    w.edit(games={**w.product.games, tgt: g})
+    e = expect(MISSING, w.install, ["base"])
+    assert "Steam (https://store.steampowered.com/app/101/) or GOG (https://www.gog.com/dlc)" in e.message
+    assert [x["name"] for x in w.status()["dlc"][0]["stores"]] == ["Steam", "GOG"]

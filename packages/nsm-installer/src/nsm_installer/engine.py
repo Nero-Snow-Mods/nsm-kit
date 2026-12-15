@@ -30,6 +30,7 @@ from nsm_installer.meter import Meter
 from nsm_installer.errors import (BUSY, CANCELLED, CONFLICT, FAILED, LEAVES, MISSING, NEWER, NO_SPACE, NOT_INSTALLED,
                                   USAGE, InstallError)
 from nsm_installer.game import RECORD_FORMAT, Game, Lock
+from nsm_installer import product as products
 from nsm_installer.product import RECORDS, newer
 
 INSTALL_THREADS = min(8, os.cpu_count() or 1)   # files copied and hashed at once (REmix #995)
@@ -93,9 +94,9 @@ def dlc_message(product, game, dlc):
         how = (f"it is turned off in Steam: in your Steam library, right-click {gname}, Properties..., DLC, and tick "
                f"{dlc['name']}")
     else:
-        how = ("it isn't installed" + (f": get it on its Steam page ({dlc['storeUrl']}), then make sure it is ticked "
-                                       f"in Steam under {gname}'s Properties..., DLC, and let Steam download it"
-                                       if dlc["storeUrl"] else ""))
+        where = " or ".join(f"{s['name']} ({s['url']})" for s in dlc["stores"])
+        how = ("it isn't installed" + (f": get it from {where}, then install it with the game" if where else "")
+               + (f" (in Steam: {gname}'s Properties..., DLC, ticked)" if dlc["steamAppId"] else ""))
     return f"{product.name} needs {what}, and {how}."
 
 
@@ -1039,6 +1040,7 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
            "game": {"id": product.target, "title": tg["name"], "exe": tg["exe"], "found": result["found"],
                     "path": str(result["path"]) if result["found"] else None, "via": result["via"],
                     "tried": result["tried"], "art": str(art) if art else None, "storeUrl": tg.get("storeUrl"),
+                    "stores": products.stores(tg),
                     "running": games.game_running(tg["exe"]) if result["found"] else False},
            "build": {"path": str(build), "exists": build.is_dir(), "drive": drive(build),
                      "freeBytes": free_bytes(build),
@@ -1084,7 +1086,8 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
                 a = games.steam_art(sg)
                 u["sourceGame"] = {"id": unit.source_game, "title": sg["name"], "found": r["found"],
                                    "path": str(r["path"]) if r["found"] else None, "tried": r["tried"],
-                                   "art": str(a) if a else None, "storeUrl": sg.get("storeUrl")}
+                                   "art": str(a) if a else None, "storeUrl": sg.get("storeUrl"),
+                                   "stores": products.stores(sg)}
                 source = r["path"] if r["found"] else None
         if unit.parts:          # the parts a player may pick (#50), each with its measured size and time
             sizes = steps.part_sizes(product, unit)

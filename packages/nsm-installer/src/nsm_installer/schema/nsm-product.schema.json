@@ -591,9 +591,15 @@
          "$ref": "#/$defs/path"
         },
         "description": "Files the DLC puts in the game's folder (relative to it), each checked to be there."
+       },
+       "stores": {
+        "$ref": "#/$defs/stores"
        }
       }
      }
+    },
+    "stores": {
+     "$ref": "#/$defs/stores"
     }
    }
   },
@@ -733,6 +739,10 @@
           "info": {
            "type": "string",
            "description": "What it needs that no install gives (a DLC of the game), shown in a popup by its name (#50)."
+          },
+          "stores": {
+           "$ref": "#/$defs/stores",
+           "description": "Where what it needs (a DLC) can be got: links in its (i) popup."
           }
          }
         }
@@ -862,6 +872,30 @@
    "minLength": 1,
    "pattern": "^(\\{(product|build|target|source)\\}/)?(?![a-zA-Z]:)(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\\\{}]+$",
    "description": "A read pattern: a pattern relative to the product file's folder, or {target}/, {source}/, {build}/ and a pattern there."
+  },
+  "stores": {
+   "type": "array",
+   "minItems": 1,
+   "description": "Where it can be got (issue #56): each store's name and its official page, in the order the window lists them. Only stores whose copy the mod works with (the installer finds it, its files are the ones the mod reads): a link is a promise. Without it the window uses storeUrl, else steamAppId's Steam page.",
+   "items": {
+    "type": "object",
+    "required": [
+     "name",
+     "url"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The store as players know it (Steam, Epic Games Store, GOG)."
+     },
+     "url": {
+      "type": "string",
+      "pattern": "^https://"
+     }
+    }
+   }
   }
  }
 }

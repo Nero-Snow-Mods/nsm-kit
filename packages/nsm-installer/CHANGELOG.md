@@ -5,14 +5,19 @@ or added, and a `Players affected:` line. Patch = fixes only, minor = additions,
 
 ## 0.8.0
 Players affected: yes, from a mod's next release packaged with it. A mod that needs a DLC of its game says so before
-anything is installed: the window shows the DLC's row (installed, missing, or turned off in Steam) with a button to its
-Steam page and Check again, and installing is refused until it is there. A mod whose data folder was renamed moves the
-player's old one to the new name on its first start, with the build, so nothing is rebuilt or lost (#53, #54).
+anything is installed: the window shows the DLC's row (installed, missing, or turned off in Steam) with a link to its
+store and Check again, and installing is refused until it is there. Where a game, a DLC or what a character needs is
+missing, the window links where to get it: "Get it on Steam" for one store, "Get it from..." with a short list for
+several (#56). A mod whose data folder was renamed moves the player's old one to the new name on its first start, with
+the build, so nothing is rebuilt or lost (#53, #54).
 - The product file's `formerDataFolders` (#53): a data folder of a former name in %LOCALAPPDATA%, at the game drive's
   root or the player's pick is renamed to `dataFolder` (what the new one lacks moves in when both are there); a rename
   that fails leaves the old folder in use until the next start.
 - A game's `requiredDlc` (#54): `[{name, free, steamAppId, storeUrl, files}]`, checked for the target game before
   every install (exit 3, `missing`, with `dlc`); `status` gives `dlc` (each with `missing`, `disabled`, `ok`, `message`).
+- `stores: [{name, url}]` on a game, a `requiredDlc` entry and a `contents` entry (#56); without it a game's
+  `storeUrl` (named by its host), else its Steam page. `status` gives `stores` for the target game, each pack's source
+  game and each DLC.
 
 ## 0.7.0
 Players affected: yes, from a mod's next release packaged with it, when its packs have parts: each such pack's card has

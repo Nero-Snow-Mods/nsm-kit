@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from nsm_installer import __version__, games
+from nsm_installer import product as products
 from nsm_installer import files as F
 from nsm_installer.errors import BUSY, FAILED, InstallError
 
@@ -101,8 +102,8 @@ class Game:
             missing = [f for f in d["files"] if not (self.root / f).is_file()]
             off = bool(app) and app in disabled
             out.append({"name": d["name"], "free": bool(d.get("free")), "steamAppId": app,
-                        "storeUrl": d.get("storeUrl") or (f"https://store.steampowered.com/app/{app}/" if app else None),
-                        "missing": missing, "disabled": off, "ok": not missing and not off})
+                        "stores": products.stores(d), "missing": missing, "disabled": off,
+                        "ok": not missing and not off})
         return out
 
     def reframework_too_old(self):
