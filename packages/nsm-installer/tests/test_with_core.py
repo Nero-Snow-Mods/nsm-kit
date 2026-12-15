@@ -1,6 +1,7 @@
 """A pack that goes with the core (withCore, issue #50, REmix's own content): installed whenever the core is,
 uninstalled only with it, shown on the core's row."""
 import json
+from pathlib import Path
 
 from conftest import expect
 from nsm_installer.errors import USAGE
@@ -47,10 +48,19 @@ def test_status_marks_it(world):
     assert not next(u for u in st["units"] if u["unit"] == "p2").get("withCore")
 
 
-def test_a_notice_reaches_the_window(world):
+
+def test_contents_info_reaches_the_window(world):
     doc = json.loads((world.mod / "nsm-product.json").read_text(encoding="utf-8"))
-    doc["packs"][1]["notice"] = "Needs the DLC; {name} gives nothing you don't own."
+    doc["packs"][1]["contents"] = {"characters": ["A", {"name": "B", "info": "Needs a DLC."}]}
     world.save(doc)
     st = world.status()
-    assert next(u for u in st["units"] if u["unit"] == "p2")["notice"] == \
-        f"Needs the DLC; {world.product.name} gives nothing you don't own."
+    assert next(u for u in st["units"] if u["unit"] == "p2")["contents"]["characters"][1]["info"] == "Needs a DLC."
+
+
+def test_contents_entries_are_checked():
+    from nsm_installer import product as P
+    import json as J
+    schema = J.loads((Path(P.__file__).parent / "schema" / "nsm-product.schema.json").read_text(encoding="utf-8"))
+    pack = schema["$defs"]["pack"]["properties"]["contents"]
+    assert not P.schema_errors({"characters": ["A", {"name": "B", "info": "x"}]}, pack, schema)
+    assert P.schema_errors({"characters": [{"info": "x"}]}, pack, schema)

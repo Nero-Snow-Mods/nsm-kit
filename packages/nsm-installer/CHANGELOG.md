@@ -9,10 +9,10 @@ Choose what to install, a page listing its characters and stages with their size
 ticked are built and installed, the choice is remembered, and changing it later adds or removes only those parts.
 Changing it needs the pack's game; uninstalling the pack doesn't. A pick that can't be played is refused before
 anything is built. Packs that make something for every other pack they find now rebuild when one is added, removed or
-rebuilt. A mod's own content kept as a pack (`withCore`) installs with the core, with no box to untick; a pack can say
-what it needs that no install gives (`notice`, a DLC). The window no longer guesses a build's time beforehand, and says
+rebuilt. A mod's own content kept as a pack (`withCore`) installs with the core, which then has no box to untick; a character
+or stage that needs something no install gives (a DLC) has an (i) by its name saying so. The window no longer guesses a build's time beforehand, and says
 a first build can take quite a while.
-- A pack's `withCore` and `notice` (#50).
+- A pack's `withCore`; a `contents` entry may be `{name, info}` (#50).
 - A pack's `parts` and a step's `parts` in the product file (#50, DESIGN #22); `install` and `build` take
   `--parts <pack>=a,b`; the pick is the install record's `parts`; shared steps get `NSM_PARTS` and rerun when the pick
   changes; a part's `needs` are checked first (new exit 11, `unplayable`).

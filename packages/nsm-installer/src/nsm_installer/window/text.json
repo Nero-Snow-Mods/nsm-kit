@@ -22,6 +22,7 @@
  "core.sub": "{name}'s own files in {game}. Installed with any pack below.",
  "core.subAlone": "{name}'s own files in {game}. Installs on its own or with any pack below.",
  "core.with": "Includes {title}.",
+ "core.subWith": "{name}'s own files and content in {game}: always installed, with or without the packs below.",
  "packs.heading": "Packs",
  "packs.none": "No packs in this release.",
  "contents.characters": "Characters",

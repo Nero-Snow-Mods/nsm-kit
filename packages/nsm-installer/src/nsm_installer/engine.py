@@ -1048,8 +1048,6 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
         u = {"unit": unit.id, "kind": unit.kind, "title": unit.title, "installed": m is not None,
              "released": unit.released, "bytes": product.measured(unit.id).get("bytes"),
              "worksWithFrom": unit.works_with_from}
-        if unit.d.get("notice"):
-            u["notice"] = unit.d["notice"].replace("{name}", product.name)
         if unit.with_core:
             u["withCore"] = True            # shown on the core's row, never as a pack to tick (#50)
         source = None
