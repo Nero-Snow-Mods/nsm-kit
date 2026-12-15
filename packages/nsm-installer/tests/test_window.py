@@ -296,3 +296,35 @@ def test_build_data_calls(world, monkeypatch, tmp_path):
         assert not data.exists() and not (tmp_path / "Moved" / "DemoMod").exists(), "nothing of the mod is left"
     finally:
         r.close()
+
+
+def test_install_lists_the_packs_it_would_leave_behind(world):
+    """Issue #48: Install with an older installed pack left out shows it, with why, Continue and Go back, in place of
+    the install row, and installs nothing; the pack cards say what the source game is needed for."""
+    if not window.edge():
+        pytest.skip("no Edge on this PC")
+    import json as js
+    from conftest import P2_FILES, PRODUCT, write
+    from nsm_installer import engine
+    w = world
+    w.reframework()
+    write(w.build, P2_FILES)
+    w.install()                                    # base, p1, p2 at 1.0.0
+    packs = [dict(p) for p in PRODUCT["packs"]]
+    packs[1]["worksWithFrom"] = "1.1.0"            # this release doesn't work with p2 1.0.0
+    w.edit(version="1.1.0", packs=packs)
+    engine.locate(w.product, "tgt", w.game)
+    engine.locate(w.product, "src1", w.src1)
+    engine.locate(w.product, "src2", w.src2)
+    w.build.rename(w.tmp / "LocalAppData" / "DemoMod" / "build")
+    before = w.record("p2")
+    r = Running(w)
+    try:
+        shown = window.self_check(r.api, r.url, timeout=60, check="install:p1")
+    finally:
+        r.close()
+    text = shown["text"]
+    assert "Some installed packs will be uninstalled" in text and "Installed 1.0.0: not selected" in text, text
+    assert "Continue" in shown["enabled"] and "Go back" in shown["enabled"], shown
+    assert "is needed to build or update this pack, not to play it" in text, text
+    assert w.record("p2") == before and w.record("base")["productVersion"] == "1.0.0"     # nothing installed

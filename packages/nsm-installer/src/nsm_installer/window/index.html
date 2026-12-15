@@ -165,7 +165,12 @@ window.addEventListener("beforeunload", e => { if (busy) { e.preventDefault(); e
   if (env.zipTemp) return blockZip();
   await refresh();
   // the window check (self_check): say what is shown once the games are drawn
-  if (new URLSearchParams(location.search).has("check")) {
+  const check = new URLSearchParams(location.search).get("check");
+  if (check && check.startsWith("install:")) {     // a test's check: these packs ticked, then Install pressed
+    picked = new Set(check.slice(8).split(",").filter(Boolean));
+    await install();
+  }
+  if (check) {
     const buttons = [...$("app").querySelectorAll("button, input")].filter(b => !b.disabled)
                       .map(b => b.textContent.trim() || b.type);
     api().report({text: $("app").innerText, pictures: document.querySelectorAll("img.thumb").length,
@@ -450,7 +455,7 @@ async function install() {
   let plan = null;
   try { plan = await api().plan(units); } catch {}
   checking = false;
-  if (plan && plan.ok && plan.removals?.length) { leaving = {units, list: plan.removals}; render(); return; }
+  if (plan && plan.removals?.length) { leaving = {units, list: plan.removals}; render(); return; }
   go(units, false);
 }
 
