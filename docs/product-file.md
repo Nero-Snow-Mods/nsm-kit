@@ -17,7 +17,7 @@ any part of a name, `?` one character, case-insensitive.
 | `target` | The game the mod installs into. |
 | `reframework` | `asset` (the zip the player downloads: a stable release's per-game `RE4.zip`, or a nightly's `REFramework.zip`), `page`, `file` (default `dinput8.dll`), `minBuild` (a build date or null), `required` (files an install needs; default `[file]`). Leave it out for a mod without REFramework. **Pinning a nightly** (#27): `asset` `REFramework.zip` (nightlies since the monolithic build ship one zip for every game), `page` that nightly's own release page (each nightly has its own tag, so Get REFramework opens exactly that build), `minBuild` its build date. The window and `status` show a build by its commit: a release as its tag (`v1.5.9.1, built 2025-03-05`), anything else as `Nightly build, built 2026-12-03, 898a284`, never by the DLL's own `Tag:`, which is the last release before it. |
 | `core` | `id`, `title`, `files`, `alone` (offered on its own: the window reads it). Every pack needs the core; uninstalling it takes every pack. |
-| `packs` | Each `id`, `title`, `sourceGame` (must be found to install it), `order` (load order), `released` (false = dev-only, left out of players' installers), `contents` (for the window), `files`. |
+| `packs` | Each `id`, `title`, `sourceGame` (must be found to install it), `order` (load order), `released` (false = dev-only, left out of players' installers), `worksWithFrom` (the oldest version of the pack this release still works with: an older one an install leaves out is listed and uninstalled after the build, DESIGN #21; left out = any version), `contents` (for the window), `files`. |
 | `packFiles` | The `files` of a pack that lists none; `{unit}` is the pack's id. |
 | `files` items | Shipped: `{"from": "<folder beside the product file>", "to": "<folder in the game>", "include": [patterns]}`; `"ifAbsent": true` for a third-party piece other mods also ship (reframework-d2d): installed only where nothing is at its path, a copy already there is left alone and isn't ours, and once another mod changes ours it is theirs (no conflict, kept on uninstall; status lists it as `leftAlone`). Built: `{"built": "<root in the build folder>"}`, installed at the same path in the game; with `"include": [patterns]` (relative to the root, `{unit}` filled in) the unit owns only the matching files there, so packs can build into one shared game folder by file name (`{"built": "natives/x64/sound/wwise", "include": ["chassis_{unit}_*"]}`). Units' built roots may not overlap, except the same root with `include` in each. |
 | `build.ignore` | Build files no unit installs on purpose; any other file outside every unit refuses an install. |
@@ -40,7 +40,7 @@ any part of a name, `?` one character, case-insensitive.
 
 ```
 nsm-install status [--json] [--quick]
-nsm-install install [units...] [--force] [--allow-older] [--dry-run] [--link] [--no-build] [--events] [--cancel-on-stdin]
+nsm-install install [units...] [--force] [--allow-older] [--accept-removals] [--dry-run] [--link] [--no-build] [--events] [--cancel-on-stdin]
 nsm-install build [units...] [--full] [--record-times] [--events] [--cancel-on-stdin]
 nsm-install uninstall <units|all> [--keep-changed] [--force] [--purge] [--dry-run]
 nsm-install delete-build <unit|all>        # a unit's build and stamp; all: every build, the stamps and the cache
@@ -58,4 +58,5 @@ nsm-export <folder> [--list]               # the public code repo (docs/packagin
 Every command takes `--product` (default `$NSM_PRODUCT`, else `nsm-product.json` here), `--game-dir`, `--json` and
 `--dev`; install, build and status take `--build` and `--source <pack>=<folder>`. Exit codes: 0 done, 1 failed (taken back),
 2 bad arguments or product file, 3 missing (game, REFramework, source game, build, core), 4 not installed, 5 files in
-the way, 6 busy, 7 cancelled, 8 no space, 9 a newer version installed.
+the way, 6 busy, 7 cancelled, 8 no space, 9 a newer version installed, 10 installed packs too old for this release
+would be left behind (listed in `removals`; `--accept-removals` uninstalls them once the build succeeded, DESIGN #21).

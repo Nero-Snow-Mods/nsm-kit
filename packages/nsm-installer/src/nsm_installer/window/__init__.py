@@ -105,7 +105,7 @@ def fill(text, **values):
 
 class Api:
     """What the page calls (POST /api/<name>, only the names in CALLS); what happens comes back through _events."""
-    CALLS = {"env", "status", "locate", "art", "busy", "install", "uninstall", "reframework_check", "reframework_pick",
+    CALLS = {"env", "status", "locate", "art", "busy", "plan", "install", "uninstall", "reframework_check", "reframework_pick",
              "reframework", "remove_everything", "delete_build", "clear_cache", "move_data", "cancel", "get_log", "open", "report"}
 
     def __init__(self, product_path, dev=False):
@@ -225,12 +225,19 @@ class Api:
     def busy(self):
         return self._proc is not None
 
-    def install(self, units):
-        """Install (and build) units, streaming progress events to the page; ends with onDone(result)."""
+    def plan(self, units):
+        """What installing units would do, nothing written or built (install --dry-run): its "removals" are the packs
+        it would leave behind that this release doesn't work with (DESIGN #21), for the page to list before it starts."""
+        return self._no_game() or self._json(["install", *units, "--dry-run"])
+
+    def install(self, units, accept_removals=False):
+        """Install (and build) units, streaming progress events to the page; ends with onDone(result). accept_removals:
+        the player saw the packs left behind and went on (DESIGN #21)."""
         # packaged, built files are hard linked from the build, not copied (REmix #194: 2 MB written, not 1.4 GB); a
         # build on another drive than the game falls back to copies, and a step never rewrites a linked file in place
         link = ["--link"] if frozen() else []
-        return self._no_game() or self._start(["install", *units, "--events", "--cancel-on-stdin", *link])
+        accept = ["--accept-removals"] if accept_removals else []
+        return self._no_game() or self._start(["install", *units, "--events", "--cancel-on-stdin", *link, *accept])
 
     def uninstall(self, units):
         return self._no_game() or self._start(["uninstall", *units, "--json"])
@@ -529,17 +536,18 @@ def watch(api, server, started):
             return
 
 
-def self_check(api, url, timeout=90, size=SIZE):
+def self_check(api, url, timeout=90, size=SIZE, check="1"):
     """The page drawn by Edge with no window (headless, its own empty profile) reports what it shows (report): the
     window itself tested, not only the command line (REmix #428). Returns {"seconds", "edge", ...what the page
-    reported}; {"edge": None} without Edge on this PC."""
+    reported}; {"edge": None} without Edge on this PC. check "install:<units>": those packs ticked and Install
+    pressed first (a test of what Install shows: the packs it would leave behind, #48)."""
     t0, browser = time.time(), edge()
     shown = {"text": "(no Edge on this PC)"}
     if browser:
         # Edge's helper processes can hold the profile a while after it is killed (CI, 2026-12-03): leave the rest
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
             proc = subprocess.Popen([browser, "--headless=new", "--disable-gpu", "--no-first-run",
-                                     f"--window-size={size}", f"--user-data-dir={profile}", url + "&check=1"],
+                                     f"--window-size={size}", f"--user-data-dir={profile}", url + "&check=" + check],
                                     stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
             api.drawn.wait(timeout)

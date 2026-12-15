@@ -57,6 +57,14 @@ def rule_errors(doc):
             out.append(f"pack {p.get('id')!r}: sourceGame {sg!r} is not one of games")
         if sg is not None and sg == doc.get("target"):
             out.append(f"pack {p.get('id')!r}: its sourceGame is the target game itself")
+        wwf = p.get("worksWithFrom")
+        if isinstance(wwf, str) and isinstance(doc.get("version"), str):
+            try:
+                if newer(wwf, doc["version"]):
+                    out.append(f"pack {p.get('id')!r}: worksWithFrom {wwf} is newer than the product's version "
+                               f"{doc['version']}")
+            except ValueError:
+                out.append(f"pack {p.get('id')!r}: worksWithFrom {wwf!r} is not a version (1.2.3)")
         if "files" not in p and not doc.get("packFiles"):
             out.append(f"pack {p.get('id')!r}: no files (give it files, or give the product packFiles)")
     if "files" in doc.get("core", {}) and not doc["core"]["files"]:
@@ -183,6 +191,9 @@ class Unit:
         self.released = d.get("released", True)
         self.test = d.get("test", False)          # a dev pack shipped in a test package: its steps get NSM_TEST (#22)
         self.contents = d.get("contents")
+        # the oldest product version of this pack this release still works with (DESIGN #21): an older one left out
+        # of an install is listed and uninstalled; None: any version works
+        self.works_with_from = d.get("worksWithFrom")
         specs = d.get("files") if "files" in d else (product.d.get("packFiles", []) if kind == "pack" else [])
         put = lambda v: v.replace("{unit}", self.id) if isinstance(v, str) else v    # noqa: E731
         self.specs = [{k: [put(x) for x in v] if isinstance(v, list) else put(v) for k, v in s.items()} for s in specs]

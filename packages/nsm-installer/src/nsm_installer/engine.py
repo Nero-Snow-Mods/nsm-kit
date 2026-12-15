@@ -27,8 +27,8 @@ from pathlib import Path
 from nsm_installer import __version__, games, steps
 from nsm_installer import files as F
 from nsm_installer.meter import Meter
-from nsm_installer.errors import (BUSY, CANCELLED, CONFLICT, FAILED, MISSING, NEWER, NO_SPACE, NOT_INSTALLED, USAGE,
-                                  InstallError)
+from nsm_installer.errors import (BUSY, CANCELLED, CONFLICT, FAILED, LEAVES, MISSING, NEWER, NO_SPACE, NOT_INSTALLED,
+                                  USAGE, InstallError)
 from nsm_installer.game import RECORD_FORMAT, Game, Lock
 from nsm_installer.product import RECORDS, newer
 
@@ -253,14 +253,19 @@ def _install_unit(game, unit, plan, origin, log, link, meter, cancel, old, dev):
 # ------------------------------------------------------------------ install
 
 def install(product, units=None, *, game_dir=None, build=None, sources=None, force=False, allow_older=False,
-            dry_run=False, link=False, dev=False, build_units=True, log=lambda s: None, progress=None, cancel=None):
+            dry_run=False, link=False, dev=False, build_units=True, accept_removals=False, log=lambda s: None,
+            progress=None, cancel=None):
     """Install (or reinstall) units: the core's id, pack ids, or "all" (= nothing given: the core and every pack that
     has files or build steps). dev: a dev checkout's run (dev-only packs allowed, the index says so); a player's
     installer passes False and gets released packs only. link: a pack's built files hard linked to the build (on disk
     once, REmix DESIGN #76); shipped files are always copied. A unit with build steps that isn't built, or is stale, is
     built first (steps.py, DESIGN #15: only its stale steps) unless build_units=False; a unit whose last build didn't
     finish is never installed. progress: a listener for the meter's events (meter.py). Every check runs before
-    anything is written to the game (a build writes only the build folder); returns a report."""
+    anything is written to the game (a build writes only the build folder); returns a report.
+    An installed pack this install leaves as it is and that is older than this release works with (its worksWithFrom,
+    DESIGN #21) refuses the install (LEAVES, the packs listed) unless accept_removals: then it is uninstalled once the
+    build has succeeded, before anything is installed. A pack is never installed over an older core: the core comes
+    along."""
     game = find_target(product, game_dir)
     build = Path(build) if build else default_build(product, game.root)
     _need_reframework(product, game)
@@ -281,6 +286,11 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
         if not u.is_core and not u.released and not dev:
             raise InstallError(USAGE, f"the {u.title} pack ({uid}) is still in development and not part of this "
                                       "release. Nothing was written.")
+    core_rec = present.get(product.core.id)
+    if (core_rec and product.core.id not in wanted and any(not product.unit(u).is_core for u in wanted)
+            and core_rec.get("productVersion") != product.version):
+        wanted.append(product.core.id)          # a pack never goes in over an older (or other) core
+        log(f"{product.core.id}: installed {core_rec.get('productVersion')}, updated with the packs")
     todo = sorted({product.unit(u) for u in wanted}, key=lambda u: u.sort_key())
     packs = [u for u in todo if not u.is_core]
     given = _sources(sources, [p.id for p in packs], product.packs)
@@ -299,11 +309,18 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
         raise InstallError(MISSING, f"{product.core.title} is not installed; install it with the pack (install "
                                     f"{product.core.id} {' '.join(p.id for p in packs)}, or install all). Nothing was "
                                     "written.")
+    removals = left_behind(product, game, present, [u.id for u in todo], given, dev)
+    if removals and not accept_removals and not dry_run:
+        names = "; ".join(f"{r['title']} {r['version'] or '?'} ({REASONS[r['reason']]})" for r in removals)
+        raise InstallError(LEAVES, f"{len(removals)} installed pack(s) are older than this version of {product.name} "
+                                   f"works with and are not being updated: {names}. Continuing uninstalls them once "
+                                   "the build has finished (saves and settings stay): install them too, or run again "
+                                   "with --accept-removals. Nothing was written.", removals=removals)
     builds, ctxs = _builds(product, game, build, todo, found, build_units, log)
     _build_space(product, game, build, builds, present, link)
     if dry_run and builds:
         return {"game": str(game.root), "build": str(build), "dryRun": True, "version": product.version,
-                "builds": {u: st["why"] for u, st in builds.items()},
+                "builds": {u: st["why"] for u, st in builds.items()}, "removals": removals,
                 "units": [{"unit": u.id, "title": u.title, "files": None, "reinstall": u.id in present, "overwrites": 0,
                            **({"source": str(found[u.id])} if u.id in found else {})} for u in todo]}
     meter = Meter(progress) if progress else None
@@ -314,7 +331,7 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
     try:
         with steps.build_lock(product, build, make=bool(builds)) if uses else contextlib.nullcontext():
             report = _build_and_install(product, game, build, todo, builds, ctxs, present, found, force, dry_run,
-                                        link, dev, log, meter, cancel)
+                                        link, dev, log, meter, cancel, removals)
     except InstallError as e:
         if meter:
             meter.finish(ok=False, cancelled=e.code == CANCELLED)
@@ -349,8 +366,9 @@ def _builds(product, game, build, todo, found, build_units, log):
 
 
 def _build_and_install(product, game, build, todo, builds, ctxs, present, found, force, dry_run, link, dev, log,
-                       meter, cancel):
-    """Build the units that need it (the game untouched), then the install's own checks and writes."""
+                       meter, cancel, removals=()):
+    """Build the units that need it (the game untouched), then the install's own checks and writes: first the packs
+    left behind are uninstalled (removals, accepted by the player), then the units are installed."""
     if builds:
         steps.writable(build)
     for uid in builds:
@@ -368,7 +386,8 @@ def _build_and_install(product, game, build, todo, builds, ctxs, present, found,
                                      "fresh folder. Nothing was written.", files=stray)
     # what each unit writes, and what is in the way
     plan, conflicts = {}, {}
-    claimed = {f["path"]: u for u, m in present.items() if u not in wanted for f in m["files"]}
+    going = {r["unit"] for r in removals}
+    claimed = {f["path"]: u for u, m in present.items() if u not in wanted and u not in going for f in m["files"]}
     for unit in todo:
         srcs = unit.sources(build)
         if not srcs:
@@ -404,7 +423,7 @@ def _build_and_install(product, game, build, todo, builds, ctxs, present, found,
                            conflicts=conflicts)
     _space(game, plan, present, link, build)
     report = {"game": str(game.root), "build": str(build), "dryRun": dry_run, "version": product.version,
-              "builds": {u: st["why"] for u, st in builds.items()},
+              "builds": {u: st["why"] for u, st in builds.items()}, "removals": list(removals),
               "units": [{"unit": uid, "title": p["unit"].title, "files": len(p["sources"]), "reinstall": p["reinstall"],
                          "overwrites": len(p["changed"]) + len(p["foreign"]), "safetyCopies": len(p["foreign"]),
                          **({"leftAlone": p["leftAlone"]} if p["leftAlone"] else {}),
@@ -416,6 +435,8 @@ def _build_and_install(product, game, build, todo, builds, ctxs, present, found,
                               "build": str(build) if unit.built_roots() else None}
     with Lock(game.root, product):
         try:
+            if going:
+                report["removed"] = _remove_left(game, present, removals, log)
             for n, (uid, p) in enumerate(plan.items(), 1):
                 log(f"{uid}: {'reinstalling' if p['reinstall'] else 'installing'} {len(p['sources'])} files")
                 if meter:
@@ -432,6 +453,55 @@ def _build_and_install(product, game, build, todo, builds, ctxs, present, found,
             if game.record(product.core.id) and product.index:
                 report["index"] = game.write_index(dev)
     return report
+
+
+REASONS = {"notSelected": "not selected", "sourceMissing": "its game wasn't found",
+           "notInRelease": "not in this release"}
+
+
+def left_behind(product, game, present, wanted, given=None, dev=False):
+    """The installed packs an install of `wanted` leaves as they are and that this release doesn't work with
+    (DESIGN #21): a pack older than its worksWithFrom (a pack without one works at any version), or one this release
+    doesn't have (or doesn't offer to players). Each {"unit", "title", "version", "reason", "changed"}: reason
+    notSelected, sourceMissing (its source game isn't found, so it couldn't have been picked) or notInRelease;
+    changed: its files the player changed since install, which stay when it is uninstalled."""
+    out = []
+    for uid, m in present.items():
+        if uid == product.core.id or uid in wanted:
+            continue
+        unit, have = product.unit(uid), m.get("productVersion")
+        if unit is None or (not unit.released and not dev):
+            reason = "notInRelease"
+        elif have == product.version or unit.works_with_from is None:
+            continue
+        elif have and not newer(unit.works_with_from, have):
+            continue
+        elif unit.source_game and not games.find(product, unit.source_game, (given or {}).get(uid))["found"]:
+            reason = "sourceMissing"
+        else:
+            reason = "notSelected"
+        out.append({"unit": uid, "title": (unit.title if unit else None) or m.get("title") or uid, "version": have,
+                    "reason": reason, "changed": game.verify(m, True)["changed"]})
+    return out
+
+
+def _remove_left(game, present, removals, log):
+    """Uninstall the packs an install leaves behind (removals, accepted), under the install's lock and after its
+    build: their files go, the ones the player changed stay (as uninstall --keep-changed), player data stays."""
+    out, gone = [], set()
+    present = game.installed()
+    for r in removals:
+        uid = r["unit"]
+        if uid not in present:
+            continue
+        check = game.verify(present[uid])
+        keep = set(check["changed"]) | set(check["handedOver"])
+        log(f"{uid}: uninstalling it (older than this version works with: {REASONS[r['reason']]})"
+            + (f", keeping {len(check['changed'])} changed files" if check["changed"] else ""))
+        gone.add(uid)
+        done = _uninstall_unit(game, uid, present[uid], keep, {u: m for u, m in present.items() if u not in gone})
+        out.append({"unit": uid, "reason": r["reason"], **done})
+    return out
 
 
 def _build_space(product, game, build, builds, present, link):
@@ -916,7 +986,8 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
         if not unit.is_core and not unit.released and not dev and m is None:
             continue                        # a dev-only pack isn't offered to players
         u = {"unit": unit.id, "kind": unit.kind, "title": unit.title, "installed": m is not None,
-             "released": unit.released}
+             "released": unit.released, "bytes": product.measured(unit.id).get("bytes"),
+             "worksWithFrom": unit.works_with_from}
         source = None
         if not unit.is_core:
             u["built"] = unit.has_files(build)
