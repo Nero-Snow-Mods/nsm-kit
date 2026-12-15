@@ -289,7 +289,7 @@ function render() {
       onchange="pick(${arg(core.unit)}, this.checked)">` : "";
     h += `<div class="row">${coreBox}<div class="grow"><div class="name">${esc(core.title)}</div>
       <div class="sub">${te(bound.length ? "core.subWith" : st.core.alone ? "core.subAlone" : "core.sub", gv)}</div>
-      ${bound.map(b => `<div class="sub wrap">${te("core.with", {title: b.title})}</div>${includes(b)}`).join("")}</div>
+      ${bound.map(includes).join("")}</div>
       ${core.installed && coreDue() ? `<span class="badge warn">${te("badge.updateReady")}</span>`
         : core.installed ? `<span class="badge ok">${te("badge.installedVersion", {version: core.version || ""})}</span>`
                        : `<span class="badge">${te("badge.notInstalled")}</span>`}
