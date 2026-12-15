@@ -230,6 +230,11 @@ def shipped_doc(product, dev, test_packs=()):
                 for p in other.get("parts", []):
                     if "needs" in p:
                         p["needs"] = [[r for r in g if r not in gone_refs] for g in p["needs"]]
+    kept = {u["id"] for u in [doc["core"], *doc["packs"]]}
+    for u in doc["packs"]:          # needs naming a dev pack left out: that alternative goes (#50)
+        for p in u.get("parts", []):
+            if "needs" in p:
+                p["needs"] = [[r for r in g if r.split("/")[0] in kept] for g in p["needs"]]
     if not doc["packs"]:
         doc.pop("packs")
     return doc
