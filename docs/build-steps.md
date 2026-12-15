@@ -62,7 +62,8 @@ one whose new record says it uses the files of a step it ran beside runs again a
 under its built roots, written by none of its steps) is kept in its record with its size and time, also when it wasn't
 there (`null`), and a build folder it listed that isn't its unit's with the names in it (`buildListings`). When that
 file changes, comes or goes, or those names change (another pack built, rebuilt with another pick, or uninstalled),
-the step is stale. So a step that makes something for every pack it finds reruns when one comes or goes.
+the step is stale. So a step that makes something for every pack it finds reruns when one comes or goes, and an
+install rebuilds and reinstalls such an installed pack along with the packs it installs (its source game found).
 
 ## The `@@nsm` protocol
 

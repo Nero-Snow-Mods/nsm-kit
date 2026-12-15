@@ -390,6 +390,8 @@ def _build_and_install(product, game, build, todo, builds, ctxs, present, found,
         steps.build(ctxs[uid], log, meter=meter, cancel=cancel)
         if meter:
             meter.part("build", uid, "done")
+    if not dry_run:
+        todo = todo + _followers(product, game, build, todo, present, found, log, cancel)
     present = game.installed() if builds else present
     wanted = [u.id for u in todo]
     if any(u.built_roots() for u in todo) and (stray := unowned(product, build)):
@@ -466,6 +468,39 @@ def _build_and_install(product, game, build, todo, builds, ctxs, present, found,
             if game.record(product.core.id) and product.index:
                 report["index"] = game.write_index(dev)
     return report
+
+
+def _followers(product, game, build, todo, present, found, log, cancel):
+    """The installed packs of this version, not being installed, whose last build read or listed another unit's built
+    files that have changed since (#50, REmix #2544: a pack that makes something for every pack it finds): rebuilt
+    (their stale steps) now and reinstalled with the install, with the parts they have. One whose source game isn't
+    found is left as it is, said in the log."""
+    out, ids = [], {u.id for u in todo}
+    for uid, rec in present.items():
+        unit = product.unit(uid)
+        if unit is None or uid in ids or unit.is_core or not unit.steps or rec.get("productVersion") != product.version:
+            continue
+        unit = unit.choose(picks.remembered(unit, rec))
+        stamp = steps.read_stamp(build, uid) or {}
+        if not any((r.get("reads") or {}).get("build") or r.get("buildListings") for r in stamp.get("steps", [])):
+            continue
+        source = None
+        if unit.source_game:
+            r = games.find(product, unit.source_game, (rec.get("source") or {}).get("path"))
+            if not r["found"]:
+                log(f"{uid}: uses files of the packs being installed, but {product.game_title(unit.source_game)} "
+                    "isn't found: left as it is")
+                continue
+            source = r["path"]
+        ctx = steps.Context(product, unit, build, game.root, source)
+        st = steps.state(ctx)
+        if st["current"] is not False:
+            continue
+        log(f"{uid}: {st['why']}; building it again with the packs being installed")
+        steps.build(ctx, log, cancel=cancel)
+        found[uid] = source
+        out.append(unit)
+    return out
 
 
 REASONS = {"notSelected": "not selected", "sourceMissing": "its game wasn't found",

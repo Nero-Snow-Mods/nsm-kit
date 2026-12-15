@@ -28,7 +28,10 @@ build); a player may want one character of it, or one stage.
 - **Another unit's build** (REmix #2544): a step's reads in the build that are none of its unit's are recorded with
   size and time (missing ones too), and the build folders it listed that aren't its unit's with their names; a change
   makes the step stale. A step that makes something for every pack it finds then reruns when a pack comes, goes or is
-  rebuilt with another pick.
+  rebuilt with another pick. **An install follows through:** after building the units it installs, every other
+  installed pack of this version whose last build read another unit's build and is now stale is rebuilt (its stale
+  steps) and reinstalled with them, with its own pick; one whose source game isn't found is left as it is, said in
+  the log.
 
 ## Rejected
 - **Parts as units of their own:** each would need its own record, files and source game; a part's files and its

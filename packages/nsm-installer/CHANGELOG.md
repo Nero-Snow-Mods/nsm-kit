@@ -15,7 +15,8 @@ rebuilt.
   changes; a part's `needs` are checked first (new exit 11, `unplayable`).
 - `status` gives each pack with parts its `parts` (with measured `bytes` and `seconds`), `shared` and `picked`;
   `--record-times` records each step's bytes (`stepBytes`).
-- A step that read or listed another unit's built files is stale when they change, come or go (REmix #2544).
+- A step that read or listed another unit's built files is stale when they change, come or go (REmix #2544); an
+  install rebuilds and reinstalls the installed packs of the same version made stale that way.
 
 ## 0.6.0
 Players affected: yes, from a mod's next release packaged with it: an update that leaves out an installed pack too old

@@ -187,12 +187,14 @@ def test_another_packs_build_changing_reruns_a_step_that_read_it(pp):
     assert halves.read_text(encoding="utf-8") == "none p2"
     ctx2 = lambda: steps.Context(pp.w.product, pp.w.product.unit("p2"), pp.w.build, pp.w.game, pp.w.src2)  # noqa
     assert steps.state(ctx2())["current"] is True
-    pp.install()                            # p1 comes: p2's listing changed, its table is new
+    bld = lambda parts=None: engine.build(pp.w.product, ["p1"], parts=parts,  # noqa: E731  (a build only: no follow)
+                                          **pp.w.kw(sources=[f"p1={pp.w.src1}"]))
+    bld()                                   # p1 comes: p2's listing changed, its table is new
     st = steps.state(ctx2())
     assert st["current"] is False and "is new" in st["why"]
     pp.w.install(["base", "p2"])
     assert halves.read_text(encoding="utf-8") == "- p1,p2"
-    pp.install({"p1": ["a"]})               # p1's table rewritten for another pick: changed
+    bld({"p1": ["a"]})                      # p1's table rewritten for another pick: changed
     st = steps.state(ctx2())
     assert st["current"] is False and "table.user.2 changed" in st["why"]
     pp.w.install(["base", "p2"])
@@ -215,3 +217,20 @@ def test_a_dev_only_part_is_left_out_of_the_players_product_file(pp):
     assert [p["id"] for p in p1["parts"]] == ["a"] and p1["parts"][0]["needs"] == [["base"]]
     assert [s.get("parts") for s in p1["steps"]] == [["a"], ["a"], None], "b1 went with b"
     assert products.check(shipped) == []
+
+
+def test_installing_a_pack_rebuilds_an_installed_one_that_reads_it(pp):
+    """REmix #2544: p2 (installed) made its halves when p1 wasn't built; installing p1 rebuilds and reinstalls p2's
+    stale step too, so the game gets halves for p1's character."""
+    pp.set(p2_steps=[{"run": ["{python}", "fake/reader.py", "{build}"], "trace": True}])
+    pp.w.install(["base", "p2"])
+    halves = pp.w.game / "natives/stm/_Demo/p2/halves.user.2"
+    assert halves.read_text(encoding="utf-8") == "none p2"
+    r = pp.install()
+    assert [u["unit"] for u in r["units"]] == ["base", "p1", "p2"]
+    assert halves.read_text(encoding="utf-8") == "- p1,p2"
+    assert pp.w.record("p2")["source"]["path"] == str(pp.w.src2)
+    pp.install({"p1": ["b"]})               # p1 rebuilt for another pick: p2 follows
+    assert halves.read_text(encoding="utf-8") == "b p1,p2"
+    r = pp.install()                        # nothing changed: p2 isn't touched
+    assert [u["unit"] for u in r["units"]] == ["base", "p1"]
