@@ -667,6 +667,55 @@
       }
      },
      "description": "What the pack adds, by kind (characters, stages), for the window."
+    },
+    "parts": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/part"
+     },
+     "description": "What a player may install of the pack on its own (issue #50): each part names the steps it needs by its id in a step's parts. Left out (or one part): the pack installs whole."
+    }
+   }
+  },
+  "part": {
+   "type": "object",
+   "required": [
+    "id",
+    "title"
+   ],
+   "additionalProperties": false,
+   "description": "One part of a pack a player may pick (issue #50).",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1
+    },
+    "kind": {
+     "type": "string",
+     "minLength": 1,
+     "description": "What it is, for the window's grouping (as the pack's contents kinds: characters, stages)."
+    },
+    "brings": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "What comes with it, as the window lists it (its enemies, its weapons)."
+    },
+    "needs": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string",
+       "pattern": "^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)?$"
+      }
+     },
+     "description": "What a pick with this part must also have to be playable: every group, each by one of its alternatives, a unit's id (installed or being installed) or <unit>/<part> (that part picked, or installed). Checked before anything is built."
     }
    }
   },
@@ -717,6 +766,14 @@
     "released": {
      "type": "boolean",
      "description": "false: a dev-only step (#18), run only by a dev checkout's --dev run and left out of the player's installer (in a test package's test packs it ships, as released). Default true."
+    },
+    "parts": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "$ref": "#/$defs/id"
+     },
+     "description": "The unit's parts this step builds (issue #50): it runs only when one of them is picked. Left out: a shared step, run for every pick with the picked parts' ids in NSM_PARTS (comma-separated; not set when every part is picked), and again whenever the pick changes."
     },
     "notes": {
      "type": "string"

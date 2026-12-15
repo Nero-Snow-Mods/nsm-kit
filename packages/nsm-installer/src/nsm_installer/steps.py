@@ -210,29 +210,50 @@ def _stamp_file(root, rel, kind, old):
     return [F.sha256(Path(root) / rel), *key]
 
 
-def make_record(ctx, step, wrote, reported, listed, seconds, old=None):
-    """A stamp's entry for a step that finished."""
-    reads = {"product": {}, "target": {}, "source": {}}
+def foreign(ctx, rel, own):
+    """Whether a build file is none of this unit's: not under its built roots and written by none of its steps (own),
+    so another unit's build makes it, or a step outside this unit's build does (#50, REmix #2544)."""
+    return not ctx.unit.owns_built(rel) and rel not in own
+
+
+def listing(ctx, rel):
+    """The names in a build folder, sorted; None when it isn't there."""
+    try:
+        return sorted(os.listdir(F.long(ctx.build / rel)))
+    except OSError:
+        return None
+
+
+def make_record(ctx, step, wrote, reported, listed, seconds, old=None, own=()):
+    """A stamp's entry for a step that finished. own: every build file the unit's steps write; a file it read or a
+    folder it listed in the build that is none of the unit's (foreign) is kept with its size and time, or its names, so
+    the step reruns when another unit's build changes it, makes it or takes it away (#50, REmix #2544)."""
+    own = set(own) | set(wrote)
+    reads = {"product": {}, "target": {}, "source": {}, "build": {}}
     build_reads, lists = set(), set()
     found = [split_read(p) for p in step.get("reads", [])]
     found = [(root, rel) for root, pat in found for rel in expand(ctx.roots[root], pat)]
     found += [c for p in reported if (c := ctx.classify(p))]
     old_reads = (old or {}).get("reads", {})
     build_reads.update(rel for root, rel in found if root == "build")
-    files = [k for k in dict.fromkeys(found) if k[0] != "build"]
+    files = [k for k in dict.fromkeys(found) if k[0] != "build" or foreign(ctx, k[1], own)]
     # on threads (#45): a step may read thousands of the product's files, and hashing lets go of Python's lock
     with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
         stamped = pool.map(lambda k: _stamp_file(ctx.roots[k[0]], k[1], k[0], old_reads.get(k[0], {}).get(k[1])), files)
         for (root, rel), e in zip(files, stamped):
-            if e:
+            if e or root == "build":        # another unit's file it looked for and didn't find: null, new when it comes
                 reads[root][rel] = e
     for p in listed:
         if (c := ctx.classify(p)) and c[0] == "build":
             lists.add(c[1])
     build_reads -= set(wrote)       # a file it wrote is its own output, not another step's it depends on
-    return {"name": step_name(step), "run": step["run"], "done": True, "seconds": round(seconds, 1),
-            "reads": {k: dict(sorted(v.items())) for k, v in reads.items() if v}, "buildReads": sorted(build_reads),
-            "buildLists": sorted(lists), "writes": sorted(wrote)}
+    seen = {rel: listing(ctx, rel) for rel in sorted(lists) if foreign(ctx, rel + "/", own)}
+    rec = {"name": step_name(step), "run": step["run"], "done": True, "seconds": round(seconds, 1),
+           "reads": {k: dict(sorted(v.items())) for k, v in reads.items() if v}, "buildReads": sorted(build_reads),
+           "buildLists": sorted(lists), "writes": sorted(wrote)}
+    if seen:
+        rec["buildListings"] = seen
+    return rec
 
 
 def changed_reads(ctx, step, rec):
@@ -241,7 +262,10 @@ def changed_reads(ctx, step, rec):
     for root, files in rec.get("reads", {}).items():
         for rel, was in files.items():
             now = _stamp_file(ctx.roots[root], rel, root, was) if ctx.roots.get(root) else None
-            if now is None:
+            if was is None:
+                if now is not None:
+                    moved.append(f"{rel} is new")
+            elif now is None:
                 moved.append(f"{rel} is gone")
             elif now[:1] != was[:1] if root == "product" else now != was:
                 moved.append(f"{rel} changed")
@@ -249,6 +273,9 @@ def changed_reads(ctx, step, rec):
         root, pat = split_read(pattern)
         if root != "build":
             moved += [f"{rel} is new" for rel in expand(ctx.roots[root], pat) if rel not in rec.get("reads", {}).get(root, {})]
+    for rel, names in rec.get("buildListings", {}).items():
+        if listing(ctx, rel) != names:
+            moved.append(f"{rel}/ changed (another unit's build)")
     if not moved:
         return None
     return ", ".join(moved[:3]) + (f" and {len(moved) - 3} more" if len(moved) > 3 else "")
@@ -372,9 +399,12 @@ def plan(ctx, stamp):
     recs, dropped = remap(stamp["steps"], steps)
     gone = {w for r in dropped for w in r.get("writes", [])} - {w for r in recs for w in r.get("writes", [])}
     stale = {}
+    repick = stamp.get("parts") != ctx.unit.chosen      # the parts picked changed (#50): every shared step again
     for i, (step, rec) in enumerate(zip(steps, recs)):
         if rec.get("new"):
-            stale[i] = "new in the unit's steps"
+            stale[i] = "new in the unit's steps" + (" (a part picked)" if step.get("parts") else "")
+        elif repick and not step.get("parts"):
+            stale[i] = "the parts picked changed"
         elif not rec.get("done"):
             stale[i] = "did not finish"
         elif gone & set(rec.get("buildReads", [])):
@@ -639,7 +669,8 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
         meter_steps(todo)
     stamp = {"format": STAMP, "writtenBy": f"nsm-installer {__version__}", "product": ctx.product.id,
              "productVersion": ctx.product.version, "unit": unit.id, "state": "building",
-             "roots": {k: str(v) for k, v in ctx.roots.items() if v is not None}, "steps": recs}
+             "roots": {k: str(v) for k, v in ctx.roots.items() if v is not None}, "steps": recs,
+             "parts": unit.chosen}
     F.write_json(sp, stamp)
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "NSM_PROGRESS": "1", "NSM_BUILD": str(b),
            "NSM_UNIT": unit.id, "NSM_CACHE": str(b.parent / "cache"),     # a step's own cache, kept between builds
@@ -647,6 +678,9 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
            **{f"NSM_{k.upper()}": str(v) for k, v in ctx.roots.items() if v is not None and k in ("target", "source")}}
     stash = b.parent / "stash" / unit.id     # a rerun step's old files, for it to take back (stash.py, #23): in <n>/
     env.pop("NSM_TEST", None)
+    env.pop("NSM_PARTS", None)
+    if unit.chosen is not None:         # some parts picked (#50): the shared steps leave the others out
+        env["NSM_PARTS"] = ",".join(unit.chosen)
     if unit.test:
         env["NSM_TEST"] = "1"        # a dev pack shipped in a test package (#22): its steps build its dev-only rows too
     procs, last, beside = {}, {}, {}    # the running processes; each rerun step's last record (its hashes are reused);
@@ -724,7 +758,9 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
             return InstallError(FAILED, f"building {unit.title} failed at step {i + 1}/{len(steps)} ({name}), "
                                         + (f"exit {code}" if code is not None else "not started") + ":\n  "
                                         + "\n  ".join(tail), unit=unit.id, step=i + 1, output=tail)
-        rec = make_record(ctx, step, wrote, reported, listed, seconds, last.get(i))
+        with lock:
+            own = {w for r in recs for w in r.get("writes", [])}
+        rec = make_record(ctx, step, wrote, reported, listed, seconds, last.get(i), own)
         with lock:
             recs[i] = rec
             save()
@@ -866,10 +902,28 @@ def record_times(product, build, units):
     for unit in units:
         stamp = read_stamp(build, unit.id) or {}
         seconds = {r["name"]: r.get("seconds") for r in stamp.get("steps", []) if r.get("done")}
-        data[unit.id] = {**data.get(unit.id, {}), "seconds": seconds, "bytes": unit_bytes(build, unit)}
         recs = stamp.get("steps", [])
+        sizes = {r["name"]: sum(st.st_size for w in r.get("writes", []) if (st := F.file_stat(Path(build) / w)))
+                 for r in recs if r.get("done")}
+        data[unit.id] = {**data.get(unit.id, {}), "seconds": seconds, "bytes": unit_bytes(build, unit),
+                         "stepBytes": sizes}
         if recs and all(r.get("done") for r in recs):       # what each step waits for, for a first build (#13)
             data[unit.id]["waits"] = {r["name"]: sorted({recs[k]["name"] for k in range(i) if depends(r, recs[k])})
                                       for i, r in enumerate(recs)}
     F.write_json(path, data)
     return {"path": str(path), "units": [u.id for u in units]}
+
+
+def part_sizes(product, unit):
+    """{part id: {"bytes", "seconds"}} of a unit's parts, from build.measured (#50): the steps of each part (a step for
+    several parts counted in each), plus "": the shared steps every pick runs. None for a figure not measured."""
+    m = product.measured(unit.id)
+    secs, sizes = m.get("seconds") or {}, m.get("stepBytes") or {}
+    out = {}
+    for pid in [""] + unit.part_ids():
+        mine = [step_name(st) for st in unit.steps if (pid in (st.get("parts") or [])) or (not pid and not st.get("parts"))]
+        b = [sizes.get(n) for n in mine]
+        t = [secs.get(n) for n in mine]
+        out[pid] = {"bytes": None if not mine or None in b else sum(b), "seconds": None if not mine or None in t else
+                    round(sum(t), 1)}
+    return out
