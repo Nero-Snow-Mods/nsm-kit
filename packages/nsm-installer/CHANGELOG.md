@@ -3,6 +3,23 @@
 Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
 or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
 
+## 0.6.0
+Players affected: yes, from a mod's next release packaged with it: an update that leaves out an installed pack too old
+for the new version (not ticked, or its game not found) lists it before anything is built, with Continue and Go back;
+such a pack is uninstalled only once the new build has finished, and the files the player changed in it and their saves
+and settings stay. Each pack's card shows its size once installed and that its game is needed to build or update it,
+not to play it.
+- A pack's `worksWithFrom` in the product file: the oldest version of it (the product version that installed it) this
+  release works with (#48, DESIGN #21). An installed pack an install leaves out, older than that or unknown to the
+  release, refuses the install with exit 10 and the list (`removals`: unit, title, version, reason `notSelected`,
+  `sourceMissing` or `notInRelease`, the player's changed files) unless `--accept-removals`; a dry run lists them.
+  Accepted, they are uninstalled after the build and the checks, before anything is installed; a failed or cancelled
+  build removes nothing.
+- A pack installed over an older (or other) installed core brings the core along.
+- `status` gives each unit's measured size (`bytes`) and `worksWithFrom`.
+- The window asks the engine first (a dry run) and shows the packs it would leave behind in place of Install: Continue
+  installs and uninstalls them, Go back changes nothing.
+
 ## 0.5.1
 Players affected: yes, from a mod's next release packaged with it: building a pack is quicker, most on packs of many
 files (REmix's Silent Hill 2 pack, 14,000 files in 23 steps: a rebuild went from 132 to 104 s, with a change of
