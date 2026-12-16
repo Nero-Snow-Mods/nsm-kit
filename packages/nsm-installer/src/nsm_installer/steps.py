@@ -19,7 +19,8 @@ writes a file it writes (REmix DESIGN #70). A changed list of steps keeps the st
 command lines (REmix #437): a step no longer there has its files deleted, and a step that read those is stale. Only
 the stale steps run, in order, each after its own old files are deleted (a file another step writes too is kept, and
 taken off a hard link into the game first, REmix #194); when a rerun step's set of files changed, every later step
-runs too (a step may look for a file without opening it). A full build (never built, an older stamp, or asked for)
+runs too (a step may look for a file without opening it); one that had already started, beside it or before it, runs
+again once, after every earlier step still to finish (#58). A full build (never built, an older stamp, or asked for)
 empties the unit's built folders first (everything under them is the unit's, REmix DESIGN #59) and runs every step.
 A unit whose files are in the build with no stamp was built by hand and is used as it is.
 
@@ -790,6 +791,7 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
         threading.Thread(target=watch, daemon=True).start()
     started, ran = time.monotonic(), []
     pending, active, had, alone, retried, errors = set(todo), set(), {}, set(), set(), []
+    after = set()       # steps queued again for an earlier step's changed files: they wait for every earlier one (#58)
     finished = queue.Queue()
 
     def run_beside(i):
@@ -854,7 +856,8 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
                     if len(active) >= n_jobs:
                         break
                     if (i not in active and not (w[i] & (pending | active))
-                            and not (i in alone and any(k < i for k in pending | active)) and run_beside(i)):
+                            and not ((i in alone or i in after) and any(k < i for k in pending | active))
+                            and run_beside(i)):
                         start(i)
             if not active:
                 if errors:
@@ -884,7 +887,11 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
             with lock:
                 known[i] = recs[i]
             if not p["full"] and set(recs[i]["writes"]) != had[i]:
-                rerun([k for k in range(i + 1, len(steps))],
+                later = range(i + 1, len(steps))
+                # one that already started runs again once, after every earlier step still to finish: each of
+                # those may change its files too, and would otherwise send it round again (#58, REmix #2599)
+                after.update(k for k in later if k in active or k in ran)
+                rerun(list(later),
                       f"step {i + 1} now writes other files; rerunning the steps after it too")
             for k in sorted(beside[i]):     # a step that turned out to use the files of one it ran beside: again
                 if k in known and k not in active and recs[k].get("done"):
