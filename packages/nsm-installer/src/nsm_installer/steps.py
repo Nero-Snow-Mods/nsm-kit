@@ -18,7 +18,8 @@ patterns match now wasn't there, or a file it wrote is missing; then so is every
 writes a file it writes (REmix DESIGN #70). A changed list of steps keeps the steps still in it, matched by their
 command lines (REmix #437): a step no longer there has its files deleted, and a step that read those is stale. Only
 the stale steps run, in order, each after its own old files are deleted (a file another step writes too is kept, and
-taken off a hard link into the game first, REmix #194); when a rerun step's set of files changed, every later step
+taken off a hard link into the game first, REmix #194; a rerun that reads such a file and leaves it as it is, already
+right, keeps it as one of its files, #62); when a rerun step's set of files changed, every later step
 runs too (a step may look for a file without opening it); one that had already started, beside it or before it, runs
 again once, after every earlier step still to finish (#58). A full build (never built, an older stamp, or asked for)
 empties the unit's built folders first (everything under them is the unit's, REmix DESIGN #59) and runs every step.
@@ -748,6 +749,12 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
         # beside other steps, a changed file is this step's when its writes name it, another's when that one's do
         # (they don't overlap: run_beside); with none, everything that changed is its own
         wrote = {rel for rel in changed if not near or may_write(ctx, step, rel)}
+        # a file it shares with another step stayed in place for this run; one it read and left as it was (it found
+        # it already right: an edit it makes in place) is still its file. Without it the record lost the step's part in
+        # it, and so where it may write and what waits for it (#62, REmix #2713: the sound step's prefabs)
+        read = {c[1] for p in reported if (c := ctx.classify(p)) and c[0] == "build"}
+        wrote |= {rel for rel in left.get(i, ()) & read
+                  if rel in after and rel not in changed and (not near or may_write(ctx, step, rel))}
         outside = sorted(rel for rel in changed if not may_write(ctx, step, rel)
                          and not any(may_write(ctx, steps[k], rel) for k in near))
         stopped = cancel is not None and cancel.is_set()
@@ -792,6 +799,7 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
         threading.Thread(target=watch, daemon=True).start()
     started, ran = time.monotonic(), []
     pending, active, had, alone, retried, errors = set(todo), set(), {}, set(), set(), []
+    left = {}           # {step: the files it shares with others, left in place when it started} (#62)
     after = set()       # steps queued again for an earlier step's changed files: they wait for every earlier one (#58)
     finished = queue.Queue()
 
@@ -819,6 +827,7 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
         clear_stash(own)
         for rel in had[i] - others:         # its own old files: out of the build, into its stash to take back
             to_stash(b, rel, own)
+        left[i] = had[i] & others
         for rel in had[i] & others:         # shared ones it may rewrite in place: off the game's copy first
             detach(b / rel)
         pending.discard(i)
