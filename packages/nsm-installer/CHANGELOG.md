@@ -3,6 +3,15 @@
 Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
 or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
 
+## 0.8.2
+Players affected: yes, from a mod's next release packaged with it: an update that reruns a step which edits another
+step's files in place no longer forgets those files, so the next update doesn't refuse that step as writing where it
+may not, or run later steps again for nothing.
+- A step rerun while files it shares with another step stay in place, which reads such a file and leaves it as it is
+  (already right), keeps it as one of its files; before, its record lost it, and with it where it may write and what
+  waits for it (#62; REmix's sound step lost the 35 prefabs it edits, and a recording of its write places then
+  refused its next build).
+
 ## 0.8.1
 Players affected: yes, from a mod's next release packaged with it: an update of a pack whose steps run side by side no
 longer runs some of its steps over and over, so it finishes sooner (REmix saw two quick steps run about 15 times each,

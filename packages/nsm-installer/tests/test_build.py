@@ -343,6 +343,35 @@ def test_a_step_reruns_once_after_the_earlier_steps_whose_files_changed(b):
     assert b.state()["current"], b.state()
 
 
+EDIT_STEP = """import os, sys
+from pathlib import Path
+f = Path(os.environ["NSM_BUILD"]) / sys.argv[1]
+Path(f"sheets/{sys.argv[2]}.json").read_text(encoding="utf-8")
+text = f.read_text(encoding="utf-8")
+if not text.endswith("+edit"):          # an edit in place: a file already edited is left as it is
+    f.write_text(text + "+edit", encoding="utf-8")
+"""
+
+
+def test_a_rerun_that_leaves_a_shared_file_as_it_is_keeps_it(b):
+    """#62 (REmix #2713): a step that edits another step's file in place, rerun on its own, finds the file already
+    edited and leaves it; the file stays one of its writes (its record lost it, and with it where it may write)."""
+    w = b.w
+    shared = "natives/stm/_Demo/p1/one.user.2"
+    write(w.mod, {"fake/edit_step.py": EDIT_STEP, "sheets/e.json": "1"})
+    b.set_steps([step("one", "x"), {"name": "edit", "run": ["{python}", "fake/edit_step.py", shared, "e"],
+                                     "trace": True}])
+    b.build()
+    assert shared in b.stamp()["steps"][1]["writes"]
+    b.sheet("e", "2")           # only the editor is stale: the file it edits stays in place, already edited
+    said = []
+    b.build(log=said.append)
+    assert any("step 2/2" in x for x in said) and not any("step 1/2" in x for x in said), said
+    assert (w.build / shared).read_text(encoding="utf-8").endswith("+edit")
+    assert shared in b.stamp()["steps"][1]["writes"], b.stamp()["steps"][1]
+    assert b.state()["current"], b.state()
+
+
 def test_builds(b):
     """REmix's build_cases: built before the install, current not rebuilt, stale steps rerun in order, full, a failed
     step, the next build going on from it, a hand build used as it is."""
