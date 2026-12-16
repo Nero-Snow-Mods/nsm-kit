@@ -377,7 +377,8 @@ def known_records(ctx, stamp):
 
 def waits(steps, known, measured=None, seen=None):
     """The earlier steps each step waits for (indices): by both steps' last records (known), else by the reference
-    build's measured waits ({step name: [earlier step names]}, build.measured), else every earlier step. seen: a dict
+    build's measured waits ({step name: [earlier step names]}, build.measured; a step they don't name, added since, is
+    waited for, #60), else every earlier step. seen: a dict
     the build keeps between calls, so two records are compared once (#45)."""
     measured = measured or {}
     names = [step_name(s) for s in steps]
@@ -389,7 +390,7 @@ def waits(steps, known, measured=None, seen=None):
             if key not in seen:
                 seen[key] = known[i], known[k], depends(known[i], known[k])     # the records held: their ids stay theirs
             return seen[key][2]
-        if names[i] in measured:
+        if names[i] in measured and names[k] in measured:   # a step added since the reference build: waited for (#60)
             return names[k] in measured[names[i]]
         return True
     return [{k for k in range(i) if waits_for(i, k)} for i in range(len(steps))]
