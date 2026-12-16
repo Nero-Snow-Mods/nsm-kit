@@ -293,6 +293,56 @@ def test_independent_steps_run_side_by_side(b):
     assert b.state()["current"], b.state()
 
 
+MORE_STEP = """import json, os, sys, time
+from pathlib import Path
+name, to, sleep = sys.argv[1], sys.argv[2], float(sys.argv[3])
+build, log = Path(os.environ["NSM_BUILD"]), Path(os.environ["FAKE_STEP_LOG"])
+log.mkdir(exist_ok=True)
+t0 = time.time()
+n = json.loads(Path(f"sheets/{name}.json").read_text(encoding="utf-8"))     # how many files it makes
+time.sleep(sleep)
+d = build / to
+d.mkdir(parents=True, exist_ok=True)
+for k in range(n):
+    (d / f"{name}{k}.user.2").write_text(name, encoding="utf-8")
+(log / f"{time.time_ns():020d}-{name}").write_text(json.dumps([name, t0, time.time()]), encoding="utf-8")
+"""
+
+
+def test_a_step_reruns_once_after_the_earlier_steps_whose_files_changed(b):
+    """#58 (REmix #2599): a later step that ran beside earlier ones runs again after a step whose set of files
+    changed, but once, after every earlier step still waiting or running: not once for each of them."""
+    w = b.w
+    if (os.cpu_count() or 1) < 3:
+        pytest.skip("fewer than three processors")
+    p1 = "natives/stm/_Demo/p1"
+    write(w.mod, {"fake/more_step.py": MORE_STEP, **{f"sheets/{n}.json": "1" for n in "abc"}})
+
+    def more(name, sleep):
+        return {"name": name, "run": ["{python}", "fake/more_step.py", name, f"{p1}/{name}", str(sleep)],
+                "trace": True, "writes": [f"{p1}/{name}/**"]}
+    b.set_steps([more("a", 1.0), more("b", 2.0), more("c", 0.1)])
+    doc = json.loads((w.mod / "nsm-product.json").read_text(encoding="utf-8"))
+    doc["build"].update(jobs=3)
+    w.save(doc)
+    b.build()
+    b.build(full=True)          # records: the three use none of each other's files
+    b.ran()
+    b.sheet("a", "2")           # a and b now make more files; c is stale too, its files the same
+    b.sheet("b", "2")
+    b.sheet("c", " 1")
+    said = []
+    b.build(log=said.append)
+    t = {}
+    for x in b.ran():
+        name, t0, t1 = json.loads(x)
+        t.setdefault(name, []).append((t0, t1))
+    assert t["c"][0][1] < t["a"][0][1], "c started beside a and b, by its records"
+    assert len(t["c"]) == 2, f"c runs again once, not after each of a and b: {said}"
+    assert t["c"][-1][0] >= max(t["a"][-1][1], t["b"][-1][1]), "its second run after both"
+    assert b.state()["current"], b.state()
+
+
 def test_builds(b):
     """REmix's build_cases: built before the install, current not rebuilt, stale steps rerun in order, full, a failed
     step, the next build going on from it, a hand build used as it is."""

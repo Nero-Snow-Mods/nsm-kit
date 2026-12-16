@@ -3,6 +3,14 @@
 Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
 or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
 
+## 0.8.1
+Players affected: yes, from a mod's next release packaged with it: an update of a pack whose steps run side by side no
+longer runs some of its steps over and over, so it finishes sooner (REmix saw two quick steps run about 15 times each,
+231 s for a build that takes 99 s fresh). What is built is the same.
+- A step queued again because an earlier step now writes other files (the rule that every later step then runs again)
+  runs again once, after every earlier step still waiting or running, when it had already started; before, it could
+  start again at once and be sent round again by each of them (#58).
+
 ## 0.8.0
 Players affected: yes, from a mod's next release packaged with it. A mod that needs a DLC of its game says so before
 anything is installed: the window shows the DLC's row (installed, missing, or turned off in Steam) with a link to its
