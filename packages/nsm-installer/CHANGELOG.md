@@ -6,10 +6,14 @@ or added, and a `Players affected:` line. Patch = fixes only, minor = additions,
 ## 0.8.1
 Players affected: yes, from a mod's next release packaged with it: an update of a pack whose steps run side by side no
 longer runs some of its steps over and over, so it finishes sooner (REmix saw two quick steps run about 15 times each,
-231 s for a build that takes 99 s fresh). What is built is the same.
+231 s for a build that takes 99 s fresh), and a first build waits for steps added to a mod since its reference build
+(REmix's DMC5 pack could be built without its second character's clip names).
 - A step queued again because an earlier step now writes other files (the rule that every later step then runs again)
   runs again once, after every earlier step still waiting or running, when it had already started; before, it could
   start again at once and be sent round again by each of them (#58).
+- A mod's first build no longer runs a step before one added to its recipe after the reference build's waits were
+  recorded: a step those waits don't name is waited for, as a step with no record is (#60; REmix's first DMC5 build
+  joined its tables before its second character's were made, so his clip names were missing).
 
 ## 0.8.0
 Players affected: yes, from a mod's next release packaged with it. A mod that needs a DLC of its game says so before

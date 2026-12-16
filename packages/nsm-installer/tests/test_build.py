@@ -723,3 +723,14 @@ def test_waits_compares_two_records_once(monkeypatch):
     assert steps.waits(todo, known, None, seen) == steps.waits(todo, known, None, seen) == want and len(asked) == 3
     known[1] = {"n": 2}
     assert steps.waits(todo, known, None, seen) == [set(), {0}, {0, 1}] and len(asked) == 5
+
+
+def test_measured_waits_wait_for_a_step_they_never_had():
+    """#60 (REmix #2711): a first build goes by the reference build's measured waits; a step added to the recipe since
+    is unknown to them, so a later step waits for it (as for any step with no record), not as if it were independent."""
+    steps_ = [{"name": n, "run": ["x", n]} for n in ("a", "b", "c", "d")]
+    measured = {"a": [], "c": ["a"], "d": []}       # recorded before b was in the recipe
+    w = steps.waits(steps_, {}, measured)
+    assert w[2] == {0, 1}, "c: a by the measured waits, and b, which they never had"
+    assert w[3] == {1}, "d waits for nothing the reference build had, only for b"
+    assert w[1] == {0}, "b itself is unknown: it waits for every earlier step"
