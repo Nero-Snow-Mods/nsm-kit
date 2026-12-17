@@ -46,7 +46,7 @@
               text-align: center; padding: 4px; }
   .packs .row { padding: 7px 0; }
   .row.off .name, .row.off .sub:not(.warn) { opacity: .45; }       /* a group's pack or part that can't go in (#57) */
-  .row.sub-part { padding-left: 24px; border-top: 0; }
+  .row.sub-part { padding-left: 104px; border-top: 0; }      /* under its pack's name, past the picture */
   /* issue #42: the window is one column as tall as the window. The top (header, game) stays at the top, the log and the
      footer at the bottom, and the packs take the height between, their list scrolling in its own box. Only when that
      list is at its least (about three rows, minHeight set by fit()) and still doesn't fit does the page scroll. */
@@ -615,7 +615,9 @@ function groupPage(g, can) {
   for (const p of groupPacks(g)) {
     const sg = p.sourceGame, sgFound = !sg || sg.found, ok = memberUsable(p);
     const about = [p.bytes ? te("pack.size", {size: gb(p.bytes)}) : "", sg ? te("pack.sourceNeededFor", {game: sg.title}) : ""].filter(Boolean).join(" ");
+    // its game's picture, as a pack's row on the main page has (Steam's own, of a game found on this PC)
     h += `<div class="row${ok ? "" : " off"}">
+      ${thumb(sg && sg.found ? sg.id : null, true, sg && !sg.found ? sg.title : "")}
       <div class="grow"><div class="name">${esc(p.title)}</div>
         ${includes(p)}
         ${!sgFound ? `<div class="sub wrap">${te("pack.sourceNotInstalled", {game: sg.title})}</div>`

@@ -15,7 +15,7 @@ those games and not the other, and a costume is worn by a character a player may
   record or build of its own.
 - **The window** shows a group as one row in the pack list (in the place of its first pack): its title, description,
   what its packs hold, their installed size, one tick and **Choose what to install**. That opens the group's page: its
-  packs, each shown as a pack is on the main page (what it holds, size, its game found or where to get it), with its
+  packs, each shown as a pack is on the main page (its game's picture, what it holds, size, its game found or where to get it), with its
   parts as ticks under it. A pack is greyed when its game isn't found or none of its parts may go in; a part is
   greyed with a notice naming what it needs (the part's `needs` not met by what is installed: `status`'s `unmet`, the
   engine's titles). Done checks the pick as a dry run (as a pack's page does, DESIGN #22) and Install sends the packs
