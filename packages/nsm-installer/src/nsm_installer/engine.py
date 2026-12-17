@@ -217,6 +217,8 @@ def _install_unit(game, unit, plan, origin, log, link, meter, cancel, old, dev):
         record["source"] = {"game": unit.source_game, "path": str(plan["source"])}
     if unit.parts:
         record["parts"] = unit.chosen       # the parts picked (#50), remembered for the next install; null: every one
+        if getattr(unit, "waiting", None):
+            record["waiting"] = unit.waiting    # left out of a group's install for their needs (#57): back once met
     F.write_json(game.record_path(unit.id), record)        # first: a run that dies here leaves a record to undo
     done, linked, written, wrote = len(kept), 0, [], 0
     linked += sum(1 for rel in kept if link and sources[rel][1])
@@ -300,9 +302,19 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
                                   "Use the newer installer, or install this older version on purpose (--allow-older). "
                                   "Nothing was written.", installed=have, version=product.version)
     wanted = list(units or ["all"])
+    loose = set()           # packs a group (or "all") brought in: installed piecewise (#57)
     if "all" in wanted:
         every = [p.id for p in product.units()[1:] if (dev or p.released) and (p.steps or p.has_files(build))]
+        loose |= {i for i in every if product.unit(i).group and i not in wanted}
         wanted = [product.core.id] + every + [u for u in wanted if u not in ("all", product.core.id, *every)]
+    named_groups = [g for g in wanted if g in product.groups]
+    for gid in named_groups:
+        members = [u.id for u in product.members(gid) if dev or u.released]
+        if not members:
+            raise InstallError(USAGE, f"{product.groups[gid]['title']} ({gid}) has no pack in this release. Nothing "
+                                      "was written.")
+        loose |= {i for i in members if i not in wanted}
+        wanted = [u for u in wanted if u != gid] + [i for i in members if i not in wanted]
     for uid in wanted:
         u = product.unit(uid)
         if u is None:
@@ -323,8 +335,19 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
                 wanted.append(p.id)
     todo = sorted({product.unit(u) for u in wanted}, key=lambda u: u.sort_key())
     todo = picks.choose(product, todo, present, parts)
+    given = _sources(sources, [u.id for u in todo if not u.is_core], product.packs)
+    skipped = []
+    if loose:
+        todo, skipped = picks.piecewise(product, todo, loose, present,
+                                        lambda u: games.find(product, u.source_game, given.get(u.id))["found"])
+        for s in skipped:
+            log(f"{s['unit']}: {s['title']} left out ({s['why']}: {' or '.join(s['needs']) or 'none of its parts can be played'})")
+        if named_groups and not any(u.group in named_groups for u in todo):
+            said = "; ".join(f"{s['title']} needs {' or '.join(s['needs'])}" if s["needs"] else
+                             f"{s['title']}: none of its parts can be played" for s in skipped)
+            raise InstallError(MISSING, f"nothing of {', '.join(product.groups[g]['title'] for g in named_groups)} can "
+                                        f"be installed here: {said}. Nothing was written.", skipped=skipped)
     packs = [u for u in todo if not u.is_core]
-    given = _sources(sources, [p.id for p in packs], product.packs)
     found = {}
     for pack in packs:
         if pack.source_game is None:
@@ -358,7 +381,7 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
     _build_space(product, game, build, builds, present, link)
     if dry_run and builds:
         return {"game": str(game.root), "build": str(build), "dryRun": True, "version": product.version,
-                "builds": {u: st["why"] for u, st in builds.items()}, "removals": removals,
+                "builds": {u: st["why"] for u, st in builds.items()}, "removals": removals, "skipped": skipped,
                 "units": [{"unit": u.id, "title": u.title, "files": None, "reinstall": u.id in present, "overwrites": 0,
                            **({"parts": u.chosen} if u.parts else {}),
                            **({"source": str(found[u.id])} if u.id in found else {})} for u in todo]}
@@ -371,6 +394,7 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
         with steps.build_lock(product, build, make=bool(builds)) if uses else contextlib.nullcontext():
             report = _build_and_install(product, game, build, todo, builds, ctxs, present, found, force, dry_run,
                                         link, dev, log, meter, cancel, removals)
+            report["skipped"] = skipped
     except InstallError as e:
         if meter:
             meter.finish(ok=False, cancelled=e.code == CANCELLED)
@@ -743,6 +767,12 @@ def uninstall(product, units, *, game_dir=None, force=False, keep_changed=False,
         if not present:
             raise InstallError(NOT_INSTALLED, f"{product.name} is not installed in {game.root}; nothing to remove.")
         wanted = (wanted - {"all"}) | set(present)
+    for gid in [g for g in wanted if g in product.groups]:     # a group: its packs installed (#57)
+        mine = {u.id for u in product.members(gid) if u.id in present}
+        if not mine:
+            raise InstallError(NOT_INSTALLED, f"no pack of {product.groups[gid]['title']} is installed in {game.root}; "
+                                              "nothing to remove.", installed=list(present))
+        wanted = (wanted - {gid}) | mine
     for uid in sorted(wanted):
         if uid not in present:
             u = product.unit(uid)
@@ -1076,6 +1106,8 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
              "worksWithFrom": unit.works_with_from}
         if unit.with_core:
             u["withCore"] = True            # shown on the core's row, never as a pack to tick (#50)
+        if unit.group:
+            u["group"] = unit.group         # shown on its group's page, not in the pack list (#57)
         source = None
         if not unit.is_core:
             u["built"] = unit.has_files(build)
@@ -1091,8 +1123,10 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
                 source = r["path"] if r["found"] else None
         if unit.parts:          # the parts a player may pick (#50), each with its measured size and time
             sizes = steps.part_sizes(product, unit)
+            # unmet: what its needs lack with what is installed now, for the notice that says which pack to add (#57)
             u["parts"] = [{**{k: p[k] for k in ("id", "title", "kind", "brings", "needs") if k in p},
-                           **sizes.get(p["id"], {})} for p in unit.parts]
+                           **sizes.get(p["id"], {}), "unmet": picks.unmet(product, p, [], present)}
+                          for p in unit.parts]
             u["shared"] = sizes.get("")
             u["picked"] = picks.remembered(unit, m)
             unit = unit.choose(u["picked"])
@@ -1104,6 +1138,11 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
                 out["problems"].append(f"{unit.id}: its last build stopped at step {u['build']['unfinished'][0]}; "
                                        "install it again to finish the build")
         out["units"].append(_unit_status(game, u, m, quick, out["problems"]))
+    shown = {u["unit"] for u in out["units"]}
+    out["groups"] = [{"id": gid, "title": g["title"], "order": g.get("order"),
+                      **({"description": g["description"]} if g.get("description") else {}),
+                      "members": [u.id for u in product.members(gid) if u.id in shown]}
+                     for gid, g in product.groups.items() if any(u.id in shown for u in product.members(gid))]
     for uid, m in present.items():          # installed by an installer that knows a unit this one doesn't
         if product.unit(uid) is None:
             u = {"unit": uid, "kind": m.get("kind", "pack"), "title": m.get("title") or uid, "installed": True,

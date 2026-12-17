@@ -235,6 +235,10 @@ def shipped_doc(product, dev, test_packs=()):
         for p in u.get("parts", []):
             if "needs" in p:
                 p["needs"] = [[r for r in g if r.split("/")[0] in kept] for g in p["needs"]]
+    # a group (#57) with none of its packs left: out with them
+    doc["groups"] = [g for g in doc.get("groups", []) if any(p.get("group") == g["id"] for p in doc["packs"])]
+    if not doc["groups"]:
+        doc.pop("groups")
     if not doc["packs"]:
         doc.pop("packs")
     return doc

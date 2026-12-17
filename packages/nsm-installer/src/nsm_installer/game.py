@@ -163,7 +163,9 @@ class Game:
         records = self.installed()
         data = {"writtenBy": f"nsm-installer {__version__}", "product": self.product.id,
                 "version": self.product.version, "packs": packs,
-                "titles": {u: records[u].get("title", u) for u in packs}, "dev": bool(dev)}
+                # a pack in a group by the group's title: one line for the group in a mod's boot list (#57)
+                "titles": {u: self.product.shown_title(self.product.unit(u)) if self.product.unit(u)
+                           else records[u].get("title", u) for u in packs}, "dev": bool(dev)}
         F.write_json(self.root / self.product.index, data)
         return data
 

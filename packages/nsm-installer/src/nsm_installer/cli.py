@@ -5,6 +5,8 @@ The window (issue #3) and a mod's dev scripts shell out to it.
                                              # game that isn't installed (issue #3)
     nsm-install install                      # the core and every pack that has files (= install all)
     nsm-install install base pack1           # by id; an installed unit is reinstalled
+    nsm-install install base group1          # a group's packs, piecewise: those whose game is found, the parts
+                                             # whose needs are met (DESIGN #23); uninstall group1: its installed packs
     nsm-install install pack1 --source "D:/Games/Source Game"
                                              # a unit not built, or stale, is built first (--no-build: never)
     nsm-install build pack1 [--full]         # build only (DESIGN #15): the stale steps, or every one
@@ -126,7 +128,7 @@ def main(argv=None):
     st = sub.add_parser("status", parents=[common, building], help="what is installed")
     st.add_argument("--quick", action="store_true", help="compare files by size only (no hashing)")
     ins = sub.add_parser("install", parents=[common, building], help="install or reinstall units")
-    ins.add_argument("units", nargs="*", help="the core's id, pack ids, or all (the default)")
+    ins.add_argument("units", nargs="*", help="the core's id, pack ids, group ids (piecewise, DESIGN #23), or all (the default)")
     ins.add_argument("--force", action="store_true", help="overwrite files changed since install or not ours "
                                                           "(those are kept as safety copies)")
     ins.add_argument("--allow-older", action="store_true", help="install even over a newer version")

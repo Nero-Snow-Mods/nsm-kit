@@ -35,6 +35,10 @@ nsm-window --check out.json                               # draw it in headless 
   `seconds`), and what every pick builds besides. Done checks the pick with a dry run (an unplayable one is said on the
   page, exit 11) and ticks the pack; Install sends it (`--parts`). The card says how many parts are picked when not
   all. Changing the parts of an installed pack whose game isn't found is greyed out, saying why; Uninstall still works.
+- **A group of packs** (DESIGN #23): one row in the pack list; Choose what to install opens its page, each of its
+  packs as on the main page with its parts as ticks under it. A pack whose game isn't found, or with no part that may
+  go in, is greyed; a part whose needs aren't met is greyed with a notice naming what to add. The row's tick alone
+  installs the group piecewise (the engine picks what can go in); a pick made on its page installs those packs and parts.
 - **Space**: the build folder and its drive's free space, Change... (`move-data`: a folder the player picks, the
   build data moved into `<it>\<dataFolder>`), and Remove everything (`remove-everything`: the whole mod uninstalled with
   its player data, then every build and the remembered settings: nothing is left, DESIGN #19). A pack built and not
