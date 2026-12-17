@@ -3,6 +3,18 @@
 Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
 or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
 
+## 0.10.0
+Players affected: no; a mod's own tools can build only some steps of a pack (REmix's merge check: the steps a change
+feeds, instead of every stale step of every pack it touches).
+- A build of chosen steps (#65, DESIGN #24): `nsm-install build <unit> --step UNIT=NAME` (repeated), `engine.build(...,
+  only={unit: [names]})`: the chosen steps that are stale and the stale earlier steps they wait for. A later step using
+  what they rewrote is left not done (the stamp's and the report's `left`), so the next build runs it and the unit is
+  never installed as current when it isn't.
+- A unit not built yet builds the chosen steps and those they wait for (the reference build's measured waits),
+  the rest left for the next build.
+- `--as-built` (`as_built=True`): the chosen steps run on what earlier steps built last; an earlier stale step runs
+  only when its files aren't there. It stays stale, and so does the chosen step through it, until the next build.
+
 ## 0.9.0
 Players affected: yes, from a mod's next release packaged with it: a mod can show several packs as one (REmix's Costume
 Pack, its costumes from several games), with a page listing its packs and their parts; it installs what the player's

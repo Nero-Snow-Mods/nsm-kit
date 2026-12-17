@@ -11,6 +11,7 @@ The window (issue #3) and a mod's dev scripts shell out to it.
                                              # a unit not built, or stale, is built first (--no-build: never)
     nsm-install build pack1 [--full]         # build only (DESIGN #15): the stale steps, or every one
     nsm-install build --full --record-times  # a reference build: its times and sizes into build.measured
+    nsm-install build pack1 --step "pack1=step name"   # only that step (if stale) and the stale ones it needs (#65)
     nsm-install uninstall pack1              # one pack (needs no source game)
     nsm-install uninstall all --purge        # the whole mod, and its player data
     nsm-install delete-build pack1           # a unit's build and stamp (frees its space; the next install rebuilds)
@@ -47,6 +48,22 @@ from nsm_installer import engine, picks, product as products, reframework as rf
 from nsm_installer.game import reframework_name
 from nsm_installer.meter import Meter
 from nsm_installer.errors import CANCELLED, FAILED, OK, USAGE, InstallError
+
+
+def chosen_steps(given, units):
+    """--step UNIT=NAME (repeated) as {unit: [names]}; None when none is given. A step of a unit the build doesn't
+    name is a usage error (the build would ignore it)."""
+    if not given:
+        return None
+    out = {}
+    for g in given:
+        uid, eq, name = g.partition("=")
+        if not eq or not uid or not name:
+            raise InstallError(USAGE, f"--step {g!r}: give it as UNIT=STEP NAME")
+        out.setdefault(uid, []).append(name)
+    if units and (other := sorted(set(out) - set(units))):
+        raise InstallError(USAGE, f"--step names steps of {', '.join(other)}, which this build doesn't build")
+    return out
 
 
 def watch_stdin(cancel, every=0.5):
@@ -141,6 +158,13 @@ def main(argv=None):
     bu = sub.add_parser("build", parents=[common, building], help="build units from their steps, without installing")
     bu.add_argument("units", nargs="*", help="the core's id or pack ids (default: every unit with build steps)")
     bu.add_argument("--full", action="store_true", help="rerun every step, not only the stale ones")
+    bu.add_argument("--step", action="append", metavar="UNIT=NAME",
+                    help="build only this step of the unit (its name, as status and the stamp give it; repeat for "
+                         "more), and the stale steps it needs; later steps using its files are left for the next "
+                         "build (DESIGN #24)")
+    bu.add_argument("--as-built", action="store_true",
+                    help="with --step: the chosen steps take their inputs as built; an earlier stale step runs only "
+                         "when its files aren't there (DESIGN #24)")
     bu.add_argument("--record-times", action="store_true",
                     help="afterwards, write the steps' times and the units' sizes into the product's build.measured")
     for p in (ins, bu):
@@ -202,7 +226,8 @@ def main(argv=None):
         elif a.cmd == "build":
             try:
                 out = engine.build(prod, a.units, game_dir=a.game_dir, build=a.build, sources=a.source, full=a.full,
-                                   record_times=a.record_times, dev=a.dev, parts=picks.parse(a.parts), log=say,
+                                   record_times=a.record_times, dev=a.dev, parts=picks.parse(a.parts),
+                                   only=chosen_steps(a.step, a.units), as_built=a.as_built, log=say,
                                    meter=Meter(progress) if progress else None, cancel=cancel)
             except KeyboardInterrupt:
                 cancel.set()
@@ -262,7 +287,8 @@ def main(argv=None):
     elif a.cmd == "build":
         for u in out["units"]:
             print(f"{u['unit']}: " + (f"built ({u['why']}), steps {', '.join(map(str, u['ran']))} ran in {u['seconds']} s"
-                                      if u["ran"] else f"current ({u['why']})"))
+                                      if u["ran"] else f"current ({u['why']})")
+                  + (f"; left for the next build: steps {', '.join(map(str, u['left']))}" if u.get("left") else ""))
         if out.get("recorded"):
             print(f"recorded times and sizes in {out['recorded']['path']}")
     elif a.cmd == "delete-build":

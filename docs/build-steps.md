@@ -122,7 +122,7 @@ says the unit takes. While a build runs, or an install reads the build, `.nsm-bu
 is installed from it); `delete-build all` every build, the stamps and the cache; `remove-everything` also the settings,
 so nothing is left (DESIGN #19).
 
-`nsm-install build [units] [--full] [--record-times]` builds without installing; `--record-times` after a full build
+`nsm-install build [units] [--full] [--record-times] [--step UNIT=NAME ...]` builds without installing; `--step` runs only the named steps (if stale) and the stale steps they wait for, leaving later steps that use their files not done (DESIGN #24), and with `--as-built` on what earlier steps built last (an earlier step runs only when its files aren't there); `--record-times` after a full build
 on a reference PC writes each step's time and each unit's size into the product's `build.measured` file:
 
 ```json

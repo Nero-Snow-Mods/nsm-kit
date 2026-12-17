@@ -763,3 +763,60 @@ def test_measured_waits_wait_for_a_step_they_never_had():
     assert w[2] == {0, 1}, "c: a by the measured waits, and b, which they never had"
     assert w[3] == {1}, "d waits for nothing the reference build had, only for b"
     assert w[1] == {0}, "b itself is unknown: it waits for every earlier step"
+
+
+def test_a_build_of_chosen_steps(b):
+    """#65, DESIGN #24: only the chosen steps that are stale run, with the stale earlier steps they wait for; a later
+    step that uses what one of them rewrote is left not done (stale, the unit unfinished) for the next build."""
+    from test_cli import run
+    w = b.w
+    names = [products.step_name(s) for s in b.steps]
+    b.build()
+    b.ran()
+    b.sheet("x", '{"x": 1}')
+    b.sheet("z", '{"z": 1}')
+    assert b.state()["stale"] == [1, 2, 3]
+    b.build(only=[names[2]])
+    assert b.ran() == ["three"] and b.state()["stale"] == [1, 2], "a chosen step alone: the other stale ones stay so"
+    b.build(only=[names[1]])
+    assert b.ran() == ["one", "two"] and b.state()["current"] is True, "a chosen step's stale earlier step runs first"
+    b.build(only=[names[0], names[2]])
+    assert b.ran() == [], "chosen steps that are current: nothing runs"
+    b.sheet("x", '{"x": 2}')
+    stamp = b.build(only=[names[0]])
+    st = b.state()
+    assert b.ran() == ["one"] and stamp["left"] == [2] and st["stale"] == [2] and "chosen steps" in st["why"]
+    assert steps.unfinished(w.build, "p1") == [2], "a step using what a chosen step rewrote is left not done"
+    assert "two {\"x\": 2}" not in (b.d / "two.user.2").read_text(encoding="utf-8")
+    b.build()
+    assert b.ran() == ["two"] and b.state()["current"] is True, "the next build runs it"
+    e = expect(USAGE, b.build, only=["no such step"])
+    assert "no step named" in e.message
+    b.sheet("z", '{"z": 2}')
+    b.sheet("y", '{"y": 2}')
+    args = ["--game-dir", str(w.game), "--build", str(w.build), "--source", f"p1={w.src1}"]
+    p = run(w, "build", "p1", "--step", f"p1={names[2]}", *args)
+    assert p.returncode == 0 and "steps 3 ran" in p.stdout and b.ran() == ["three"], p.stdout + p.stderr
+    p = run(w, "build", "p1", "--step", "p2=x", *args)
+    assert p.returncode != 0 and "doesn't build" in (p.stdout + p.stderr)
+    b.build()
+    b.ran()
+    b.sheet("x", '{"x": 3}')
+    b.sheet("y", '{"y": 3}')
+    b.build(only=[names[1]], as_built=True)
+    st = b.state()
+    assert b.ran() == ["two"] and st["stale"] == [1, 2], \
+        "inputs as built: the stale earlier step is kept as built, and the chosen one stays stale through it"
+    assert "two {\"y\": 3}" in (b.d / "two.user.2").read_text(encoding="utf-8")
+    (b.d / "one.user.2").unlink()
+    b.build(only=[names[1]], as_built=True)
+    assert b.ran() == ["one", "two"] and b.state()["current"] is True, "an earlier step whose files are gone runs"
+    p = run(w, "build", "p1", "--step", f"p1={names[2]}", "--as-built", *args)
+    assert p.returncode == 0, p.stdout + p.stderr
+    shutil.rmtree(w.build)
+    stamp = b.build(only=[names[0]])
+    st = b.state()
+    assert b.ran() == ["one"] and stamp["left"] == [2, 3] and st["stale"] == [2, 3] and "not built yet" in st["why"], \
+        "a unit not built: the chosen steps and those they wait for (no record or measured waits: every earlier one)"
+    b.build(only=[names[1]])
+    assert b.ran() == ["two"] and b.state()["stale"] == [3]
