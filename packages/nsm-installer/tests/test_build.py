@@ -799,6 +799,20 @@ def test_a_build_of_chosen_steps(b):
     assert p.returncode == 0 and "steps 3 ran" in p.stdout and b.ran() == ["three"], p.stdout + p.stderr
     p = run(w, "build", "p1", "--step", "p2=x", *args)
     assert p.returncode != 0 and "doesn't build" in (p.stdout + p.stderr)
+    b.build()
+    b.ran()
+    b.sheet("x", '{"x": 3}')
+    b.sheet("y", '{"y": 3}')
+    b.build(only=[names[1]], as_built=True)
+    st = b.state()
+    assert b.ran() == ["two"] and st["stale"] == [1, 2], \
+        "inputs as built: the stale earlier step is kept as built, and the chosen one stays stale through it"
+    assert "two {\"y\": 3}" in (b.d / "two.user.2").read_text(encoding="utf-8")
+    (b.d / "one.user.2").unlink()
+    b.build(only=[names[1]], as_built=True)
+    assert b.ran() == ["one", "two"] and b.state()["current"] is True, "an earlier step whose files are gone runs"
+    p = run(w, "build", "p1", "--step", f"p1={names[2]}", "--as-built", *args)
+    assert p.returncode == 0, p.stdout + p.stderr
     shutil.rmtree(w.build)
     stamp = b.build(only=[names[0]])
     st = b.state()

@@ -24,11 +24,17 @@ the data files of two or three. A mod's tool knows which steps it needs; the run
 - A unit not built yet (or with another stamp format) builds the chosen steps and every step they wait for, by
   the reference build's measured waits (no record yet), its folders emptied as a full build's; every other step is
   left not done (`left`: not built yet). `full` builds every step whatever is chosen.
+- **Inputs as built** (`as_built=True`, `--as-built`): the chosen steps run on what earlier steps built last; an
+  earlier stale step is added only when its files aren't there (never finished, new, or a file missing). A check of
+  what a branch's own change does to one step's output needs no rebuild of steps stale for other reasons (a branch
+  behind main, another change). The stamp stays honest without a mark: the earlier step keeps its stale record, and
+  `plan` spreads that to the chosen step again, so the next build reruns both.
 - The meter's plan lists only the steps that will run.
 
 ## Rejected
-- **Chosen steps exactly, no dependencies:** a step run over an earlier stale step's old files makes a result no build
-  would make, and records it as current.
+- **Chosen steps exactly, no dependencies, as the only way:** a step run over an earlier stale step's old files makes
+  a result no full build would make; as the default it would hide that. It is the opt-in inputs as built, where the
+  earlier step's stale record keeps the chosen one stale too, and files that aren't there still get built.
 - **Running the later steps too** (every step the chosen ones feed): that is the whole stale build again in the
   common case (a converter's output read by a final join step), which is what the caller wanted to avoid; a caller
   that wants them names them.

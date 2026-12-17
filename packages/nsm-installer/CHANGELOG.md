@@ -12,6 +12,8 @@ feeds, instead of every stale step of every pack it touches).
   never installed as current when it isn't.
 - A unit not built yet builds the chosen steps and those they wait for (the reference build's measured waits),
   the rest left for the next build.
+- `--as-built` (`as_built=True`): the chosen steps run on what earlier steps built last; an earlier stale step runs
+  only when its files aren't there. It stays stale, and so does the chosen step through it, until the next build.
 
 ## 0.9.0
 Players affected: yes, from a mod's next release packaged with it: a mod can show several packs as one (REmix's Costume

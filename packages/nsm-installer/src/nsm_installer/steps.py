@@ -430,10 +430,11 @@ def plan(ctx, stamp):
     return {"full": None, "stale": spread(stale, recs), "recs": recs, "dropped": dropped}
 
 
-def chosen(ctx, stale, names, known=None):
+def chosen(ctx, stale, names, known=None, needed=None):
     """The steps a build of only some steps runs (#65, DESIGN #24): those named that are stale, and every stale earlier
     step one of them waits for (by the steps' last records, else the reference build's waits, else every earlier one),
-    sorted indices. names: step names (product.step_name); an unknown one is a usage error."""
+    sorted indices. names: step names (product.step_name); an unknown one is a usage error. needed: the stale steps
+    an earlier one may be added from (inputs as built: only those whose files aren't there); None: every stale one."""
     steps = ctx.unit.steps
     index = {step_name(s): i for i, s in enumerate(steps)}
     if unknown := [n for n in names if n not in index]:
@@ -443,10 +444,17 @@ def chosen(ctx, stale, names, known=None):
     need = {index[n] for n in names} & set(stale)
     grew = True
     while grew:
-        more = {k for i in need for k in w[i] if k in stale} - need
+        more = {k for i in need for k in w[i] if k in stale and (needed is None or k in needed)} - need
         need |= more
         grew = bool(more)
     return sorted(need)
+
+
+def absent(ctx, recs):
+    """The steps whose files aren't all in the build: not done, new, or a file missing (a build of chosen steps with
+    inputs as built adds only these earlier steps, #65)."""
+    return {i for i, r in enumerate(recs)
+            if not r.get("done") or any(not (ctx.build / w).is_file() for w in r.get("writes", []))}
 
 
 def left_behind(recs, ran, todo):
@@ -522,15 +530,19 @@ def unit_bytes(build, unit):
     return sum(st.st_size for p in unit.built_files(build).values() if (st := F.file_stat(p)))
 
 
-def meter_part(ctx, st=None, only=None):
+def meter_part(ctx, st=None, only=None, as_built=False):
     """A unit's build part of the meter's plan: the steps a build would run, with their expected times. only: the
-    step names of a build of chosen steps (#65)."""
+    step names of a build of chosen steps (#65); as_built: their inputs as built (build's as_built)."""
     stamp = read_stamp(ctx.build, ctx.unit.id) or {}
     expect = expected(ctx, stamp)
     todo = (st or {}).get("stale") or range(1, len(ctx.unit.steps) + 1)
     known = known_records(ctx, stamp)
     if only is not None and (st or {}).get("stale"):
-        todo = [i + 1 for i in chosen(ctx, [n - 1 for n in todo], only, known)]
+        needed = None
+        if as_built and stamp.get("format") == STAMP and "steps" in stamp:
+            recs, _ = remap(stamp["steps"], ctx.unit.steps)
+            needed = absent(ctx, recs)
+        todo = [i + 1 for i in chosen(ctx, [n - 1 for n in todo], only, known, needed)]
     w = waits(ctx.unit.steps, known, ctx.product.measured(ctx.unit.id).get("waits"))
     return {"kind": "build", "unit": ctx.unit.id, "title": ctx.unit.title, "jobs": jobs(ctx),
             "total": len(ctx.unit.steps),
@@ -649,12 +661,15 @@ def command(ctx, step):
     return args
 
 
-def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None, only=None):
+def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None, only=None, as_built=False):
     """Build the unit into the build folder: only its stale steps unless it is stale as a whole or full=True; returns
     the stamp. only: step names, a build of chosen steps (#65, DESIGN #24): of the stale steps, those and the stale
     earlier ones they wait for; a later step that uses what one of them rewrote is left not done (the stamp's "left"),
-    run by the next build. A unit stale as a whole (not built yet) builds the chosen steps and every step they wait for
-    (by the reference build's measured waits), the rest left not done; full=True builds every step. Raises InstallError(FAILED) naming the step that failed, or InstallError(CANCELLED) once cancel (a
+    run by the next build. as_built (with only): the chosen steps take their inputs as built: an earlier stale step is
+    added only when its files aren't there (absent); one stale because its own inputs changed stays as it is, and the
+    next plan finds the chosen steps stale again through it (spread), so nothing is called current that isn't. A unit
+    stale as a whole (not built yet) builds the chosen steps and every step they wait for (by the reference build's
+    measured waits), the rest left not done; full=True builds every step. Raises InstallError(FAILED) naming the step that failed, or InstallError(CANCELLED) once cancel (a
     threading.Event) is set; the stamp then says that step did not finish. meter: a Meter whose plan has this unit's
     build part."""
     say = _safe_log(log)
@@ -707,7 +722,7 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None, only=Non
                 remove(b, rel)
         todo = sorted(p["stale"])
         if only is not None:
-            todo = chosen(ctx, todo, only, known)
+            todo = chosen(ctx, todo, only, known, absent(ctx, recs) if as_built else None)
             log(f"{unit.id}: rebuilding {len(todo)} of {len(steps)} steps, those chosen and the stale ones they need "
                 f"({'; '.join(f'step {i + 1} ({step_name(steps[i])}): {p['stale'][i]}' for i in todo) or 'none stale'})")
         else:

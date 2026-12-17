@@ -162,6 +162,9 @@ def main(argv=None):
                     help="build only this step of the unit (its name, as status and the stamp give it; repeat for "
                          "more), and the stale steps it needs; later steps using its files are left for the next "
                          "build (DESIGN #24)")
+    bu.add_argument("--as-built", action="store_true",
+                    help="with --step: the chosen steps take their inputs as built; an earlier stale step runs only "
+                         "when its files aren't there (DESIGN #24)")
     bu.add_argument("--record-times", action="store_true",
                     help="afterwards, write the steps' times and the units' sizes into the product's build.measured")
     for p in (ins, bu):
@@ -224,7 +227,7 @@ def main(argv=None):
             try:
                 out = engine.build(prod, a.units, game_dir=a.game_dir, build=a.build, sources=a.source, full=a.full,
                                    record_times=a.record_times, dev=a.dev, parts=picks.parse(a.parts),
-                                   only=chosen_steps(a.step, a.units), log=say,
+                                   only=chosen_steps(a.step, a.units), as_built=a.as_built, log=say,
                                    meter=Meter(progress) if progress else None, cancel=cancel)
             except KeyboardInterrupt:
                 cancel.set()
