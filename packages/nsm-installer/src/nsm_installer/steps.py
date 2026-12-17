@@ -420,7 +420,7 @@ def plan(ctx, stamp):
         elif repick and not step.get("parts"):
             stale[i] = "the parts picked changed"
         elif not rec.get("done"):
-            stale[i] = "did not finish"
+            stale[i] = rec.get("left") or "did not finish"
         elif gone & set(rec.get("buildReads", [])):
             stale[i] = "reads files of a step no longer listed"
         elif why := changed_reads(ctx, step, rec):
@@ -428,6 +428,31 @@ def plan(ctx, stamp):
         elif any(not (ctx.build / w).is_file() for w in rec.get("writes", [])):
             stale[i] = "some of its files are missing from the build"
     return {"full": None, "stale": spread(stale, recs), "recs": recs, "dropped": dropped}
+
+
+def chosen(ctx, stale, names, known=None):
+    """The steps a build of only some steps runs (#65, DESIGN #24): those named that are stale, and every stale earlier
+    step one of them waits for (by the steps' last records, else the reference build's waits, else every earlier one),
+    sorted indices. names: step names (product.step_name); an unknown one is a usage error."""
+    steps = ctx.unit.steps
+    index = {step_name(s): i for i, s in enumerate(steps)}
+    if unknown := [n for n in names if n not in index]:
+        raise InstallError(USAGE, f"{ctx.unit.id} has no step named {', '.join(map(repr, unknown))} (its steps: "
+                                  f"{', '.join(index)})", unit=ctx.unit.id)
+    w = waits(steps, known if known is not None else {}, ctx.product.measured(ctx.unit.id).get("waits"))
+    need = {index[n] for n in names} & set(stale)
+    grew = True
+    while grew:
+        more = {k for i in need for k in w[i] if k in stale} - need
+        need |= more
+        grew = bool(more)
+    return sorted(need)
+
+
+def left_behind(recs, ran, todo):
+    """Steps a build of chosen steps didn't run that read, list or write what one it ran writes (spread): {index: why}.
+    Their records say they didn't finish, so the next build runs them and the unit isn't installed as it is."""
+    return {k: why for k, why in spread({i: "" for i in ran}, recs).items() if k not in ran and k not in todo}
 
 
 def say_plan(p, steps):
@@ -497,12 +522,16 @@ def unit_bytes(build, unit):
     return sum(st.st_size for p in unit.built_files(build).values() if (st := F.file_stat(p)))
 
 
-def meter_part(ctx, st=None):
-    """A unit's build part of the meter's plan: the steps a build would run, with their expected times."""
+def meter_part(ctx, st=None, only=None):
+    """A unit's build part of the meter's plan: the steps a build would run, with their expected times. only: the
+    step names of a build of chosen steps (#65)."""
     stamp = read_stamp(ctx.build, ctx.unit.id) or {}
     expect = expected(ctx, stamp)
     todo = (st or {}).get("stale") or range(1, len(ctx.unit.steps) + 1)
-    w = waits(ctx.unit.steps, known_records(ctx, stamp), ctx.product.measured(ctx.unit.id).get("waits"))
+    known = known_records(ctx, stamp)
+    if only is not None and (st or {}).get("stale"):
+        todo = [i + 1 for i in chosen(ctx, [n - 1 for n in todo], only, known)]
+    w = waits(ctx.unit.steps, known, ctx.product.measured(ctx.unit.id).get("waits"))
     return {"kind": "build", "unit": ctx.unit.id, "title": ctx.unit.title, "jobs": jobs(ctx),
             "total": len(ctx.unit.steps),
             "steps": [{"n": n, "what": step_name(ctx.unit.steps[n - 1]), "expect": expect[n - 1],
@@ -620,9 +649,12 @@ def command(ctx, step):
     return args
 
 
-def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
+def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None, only=None):
     """Build the unit into the build folder: only its stale steps unless it is stale as a whole or full=True; returns
-    the stamp. Raises InstallError(FAILED) naming the step that failed, or InstallError(CANCELLED) once cancel (a
+    the stamp. only: step names, a build of chosen steps (#65, DESIGN #24): of the stale steps, those and the stale
+    earlier ones they wait for; a later step that uses what one of them rewrote is left not done (the stamp's "left"),
+    run by the next build. A unit stale as a whole (not built yet) builds the chosen steps and every step they wait for
+    (by the reference build's measured waits), the rest left not done; full=True builds every step. Raises InstallError(FAILED) naming the step that failed, or InstallError(CANCELLED) once cancel (a
     threading.Event) is set; the stamp then says that step did not finish. meter: a Meter whose plan has this unit's
     build part."""
     say = _safe_log(log)
@@ -661,7 +693,12 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
                 part.unlink()
         recs = [{"name": step_name(s), "run": s["run"], "done": False} for s in steps]
         todo = list(range(len(steps)))
-        log(f"{unit.id}: building all {len(steps)} steps ({p['full']})")
+        if only is not None and not full:       # nothing built to keep: the chosen steps and every step they wait for
+            todo = chosen(ctx, todo, only, {})
+            log(f"{unit.id}: building {len(todo)} of {len(steps)} steps, those chosen and the ones they need "
+                f"({p['full']}; the rest are left for the next build)")
+        else:
+            log(f"{unit.id}: building all {len(steps)} steps ({p['full']})")
     else:
         recs = p["recs"]
         kept = {w for r in recs for w in r.get("writes", [])}
@@ -669,7 +706,12 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
             for rel in set(r.get("writes", [])) - kept:
                 remove(b, rel)
         todo = sorted(p["stale"])
-        log(f"{unit.id}: rebuilding {len(todo)} of {len(steps)} steps ({say_plan(p, steps)})")
+        if only is not None:
+            todo = chosen(ctx, todo, only, known)
+            log(f"{unit.id}: rebuilding {len(todo)} of {len(steps)} steps, those chosen and the stale ones they need "
+                f"({'; '.join(f'step {i + 1} ({step_name(steps[i])}): {p['stale'][i]}' for i in todo) or 'none stale'})")
+        else:
+            log(f"{unit.id}: rebuilding {len(todo)} of {len(steps)} steps ({say_plan(p, steps)})")
     for r in recs:
         r.pop("new", None)
     expect = expected(ctx, old)
@@ -847,7 +889,13 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
                 finished.put((i, err))
         threading.Thread(target=work, daemon=True).start()
 
+    allowed = set(todo) if only is not None and not full else None
+    skipped = {}        # a build of chosen steps (#65): later steps it would have run again, left for the next build
+
     def rerun(idx, why):
+        if allowed is not None:
+            skipped.update({k: why for k in idx if k not in allowed})
+            idx = [k for k in idx if k in allowed]
         idx = sorted(set(idx) - pending)
         if idx:
             log(f"{unit.id}: {why}")
@@ -917,6 +965,17 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None):
             live = list(procs.values())
         for proc in live:               # steps still running when the build stopped on an error of its own
             kill_tree(proc)
+    if allowed is not None:
+        left = {**{k: "uses files a chosen step's run changed" for k in left_behind(recs, set(ran), allowed)},
+                **{k: why for k, why in skipped.items() if k not in ran}}
+        if p["full"]:       # a first build of chosen steps: every other step is still to build
+            left.update({k: "not built yet" for k in range(len(steps)) if k not in ran and k not in left})
+        for k in sorted(left):
+            recs[k] = {**recs[k], "done": False, "left": f"left by a build of chosen steps: {left[k]}"}
+        if left:
+            log(f"{unit.id}: left for the next build: "
+                + ", ".join(f"step {k + 1} ({step_name(steps[k])})" for k in sorted(left)))
+        stamp["left"] = [k + 1 for k in sorted(left)]
     stamp.update(state="built", builtAt=F.now(), seconds=round(time.monotonic() - started),
                  ran=[i + 1 for i in ran])
     save()

@@ -658,11 +658,16 @@ def _space(game, plan, present, link, build):
 # ------------------------------------------------------------------ build
 
 def build(product, units=None, *, game_dir=None, build=None, sources=None, full=False, record_times=False, dev=False,
-          parts=None, log=lambda s: None, meter=None, cancel=None):
+          parts=None, only=None, log=lambda s: None, meter=None, cancel=None):
     """Build units from their steps without installing (DESIGN #15): the stale steps, or every one with full. units:
     ids (default: every unit with build steps; dev-only packs only with dev). Each pack's source game must be found;
     the target game too when its steps read it. record_times: then write their times and sizes into the product's
-    build.measured (a reference build). Writes only the build folder; returns a report."""
+    build.measured (a reference build). only: {unit id: [step names]}, a build of chosen steps of those units (#65,
+    DESIGN #24): of their stale steps, the chosen ones and the stale ones they wait for; steps they leave stale that
+    use their files are left not done (each unit's report "left"). Writes only the build folder; returns a report."""
+    only = only or {}
+    if only and full:
+        raise InstallError(USAGE, "a full build runs every step: chosen steps (--step) and --full don't go together")
     target = games.find(product, product.target, game_dir)
     root = target["path"] if target["found"] else None
     build = Path(build) if build else default_build(product, root)
@@ -697,7 +702,7 @@ def build(product, units=None, *, game_dir=None, build=None, sources=None, full=
     run = [uid for uid in ctxs if full or states[uid]["current"] is not True or states[uid]["unfinished"]]
     report = {"build": str(build), "units": []}
     if meter:
-        meter.plan([steps.meter_part(ctxs[uid], None if full else states[uid]) for uid in run])
+        meter.plan([steps.meter_part(ctxs[uid], None if full else states[uid], only.get(uid)) for uid in run])
     try:
         with steps.build_lock(product, build, make=True) if run else contextlib.nullcontext():
             for uid, ctx in ctxs.items():
@@ -706,11 +711,12 @@ def build(product, units=None, *, game_dir=None, build=None, sources=None, full=
                     continue
                 if meter:
                     meter.part("build", uid, "start")
-                stamp = steps.build(ctx, log, full=full, meter=meter, cancel=cancel)
+                stamp = steps.build(ctx, log, full=full, meter=meter, cancel=cancel, only=only.get(uid))
                 if meter:
                     meter.part("build", uid, "done")
                 report["units"].append({"unit": uid, "why": "a full build" if full else states[uid]["why"],
-                                        "ran": stamp["ran"], "seconds": stamp["seconds"]})
+                                        "ran": stamp["ran"], "seconds": stamp["seconds"],
+                                        **({"left": stamp["left"]} if "left" in stamp else {})})
     except InstallError as e:
         if meter:
             meter.finish(ok=False, cancelled=e.code == CANCELLED)
