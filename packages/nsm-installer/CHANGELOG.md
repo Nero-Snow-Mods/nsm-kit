@@ -3,6 +3,12 @@
 Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
 or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
 
+## 0.10.1
+Players affected: rarely; a build in a deep folder (Windows' long paths off) no longer reruns steps whose files are
+there.
+- A step's written files are looked up in Windows' extended form (`files.long`): a build file of 260 characters or more
+  was called missing, so its step was stale on every build (REmix #2779).
+
 ## 0.10.0
 Players affected: no; a mod's own tools can build only some steps of a pack (REmix's merge check: the steps a change
 feeds, instead of every stale step of every pack it touches).
