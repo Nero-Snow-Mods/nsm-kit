@@ -425,7 +425,7 @@ def plan(ctx, stamp):
             stale[i] = "reads files of a step no longer listed"
         elif why := changed_reads(ctx, step, rec):
             stale[i] = why
-        elif any(not (ctx.build / w).is_file() for w in rec.get("writes", [])):
+        elif missing_writes(ctx.build, rec):
             stale[i] = "some of its files are missing from the build"
     return {"full": None, "stale": spread(stale, recs), "recs": recs, "dropped": dropped}
 
@@ -454,7 +454,14 @@ def absent(ctx, recs):
     """The steps whose files aren't all in the build: not done, new, or a file missing (a build of chosen steps with
     inputs as built adds only these earlier steps, #65)."""
     return {i for i, r in enumerate(recs)
-            if not r.get("done") or any(not (ctx.build / w).is_file() for w in r.get("writes", []))}
+            if not r.get("done") or missing_writes(ctx.build, r)}
+
+
+def missing_writes(build, rec):
+    """A step record's written files that aren't in the build, looked up in the extended form (files.long): with
+    Windows' long paths off a deep build file (260 characters or more) isn't found by its plain path, and its step
+    was called stale on every build (REmix #2779: RE9's and SH2R's stage library steps)."""
+    return [w for w in rec.get("writes", []) if not F.long(Path(build) / w).is_file()]
 
 
 def left_behind(recs, ran, todo):

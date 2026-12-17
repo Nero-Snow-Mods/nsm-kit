@@ -103,3 +103,17 @@ def test_installed_files_past_260_characters(world, monkeypatch):
         w.install(["base"])
         w.uninstall(["base"])
     assert tree(w.game) == before
+
+
+def test_a_built_file_past_260_characters_is_there(tmp_path, monkeypatch):
+    """REmix #2779: a step's deep build file (260 or more) was called missing, so the step was stale on every build."""
+    from nsm_installer import steps
+    rel = "/".join(["d" * 40] * 7 + ["x.user.2"])
+    f = tmp_path / rel
+    assert len(str(f)) >= LIMIT
+    os.makedirs("\\\\?\\" + str(f.parent), exist_ok=True)
+    with open("\\\\?\\" + str(f), "w", encoding="utf-8") as h:
+        h.write("built")
+    rec = {"writes": [rel, "gone.user.2"]}
+    with long_paths_off(monkeypatch):
+        assert steps.missing_writes(tmp_path, rec) == ["gone.user.2"]
