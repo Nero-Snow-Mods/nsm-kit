@@ -152,5 +152,14 @@
  "parts.unplayable": "This pick can't be played: {why}",
  "parts.needGame": "Changing the parts of this pack builds them again from your own copy of {game}, which isn't installed. Uninstalling the whole pack doesn't need it.",
  "parts.kind.characters": "Characters",
- "parts.kind.stages": "Stages"
+ "parts.kind.stages": "Stages",
+ "parts.kind.costumes": "Costumes",
+ "group.sub": "Choose what to install: only what this PC has the games for goes in.",
+ "group.none": "Nothing of it can go in on this PC yet: see Choose what to install for what each part needs.",
+ "group.some": "{n} of {of} picked",
+ "group.body": "Each pack here is made from its own game. Tick what you want: a pack needs its game on this PC, and each part what it is for. You can come back and change this later.",
+ "group.noHost": "None of its parts can go in yet: each needs what it is for (below).",
+ "group.needs": "Needs {what}: add that pack first, or tick it on the main page with this one.",
+ "group.or": "or",
+ "group.pickNone": "Tick one part at least. To remove them all, use Uninstall on its card."
 }

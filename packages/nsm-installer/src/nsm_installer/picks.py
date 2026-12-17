@@ -90,3 +90,54 @@ def check(product, todo, present):
         said = "; ".join(f"{b['title']} needs {' or '.join(b['needs'])}" for b in bad)
         raise InstallError(UNPLAYABLE, f"the parts picked can't be played: {said}. Pick what they need too. Nothing "
                                        "was built or written.", unplayable=bad)
+
+
+def met(product, part, todo, present):
+    """Whether every needs group of a part is met (has) with todo and what is installed."""
+    return all(any(has(product, r, todo, present) for r in group) for group in part.get("needs") or [])
+
+
+def unmet(product, part, todo, present):
+    """[[titles of one group's alternatives]] of a part's needs groups not met: what a notice says to add."""
+    return [[title_of(product, r) for r in group] for group in part.get("needs") or []
+            if not any(has(product, r, todo, present) for r in group)]
+
+
+def piecewise(product, todo, loose, present, found):
+    """A group's packs installed piecewise (#57): of the packs in todo whose ids are in loose (those a group or "all"
+    brought in, not named one by one), a pack whose source game isn't found is left out, and of the rest only the parts
+    whose needs are met (with todo and what is installed) are picked; a pack with none left is left out. A part left out
+    for its needs is remembered as waiting (the record's `waiting`) and comes back in a later such install once they are
+    met, while a part the player unticked stays out. found(unit):
+    whether its source game is found. Returns (todo, skipped): skipped [{"unit", "part", "title", "why", "needs"}]."""
+    keep, skipped = [], []
+    for u in todo:
+        if u.id not in loose:
+            keep.append(u)
+            continue
+        if u.source_game and not found(u):
+            skipped.append({"unit": u.id, "part": None, "title": u.title, "why": "sourceMissing",
+                            "needs": [product.game_title(u.source_game)]})
+            continue
+        if not u.parts:
+            keep.append(u)
+            continue
+        ids, waiting = [], []
+        back = set((present.get(u.id) or {}).get("waiting") or [])
+        for p in u.parts:
+            if u.chosen is not None and p["id"] not in u.chosen and p["id"] not in back:
+                continue
+            if met(product, p, todo, present):
+                ids.append(p["id"])
+            else:
+                need = unmet(product, p, todo, present)
+                waiting.append(p["id"])
+                skipped.append({"unit": u.id, "part": p["id"], "title": p["title"], "why": "needs",
+                                "needs": need[0]})
+        if ids:
+            keep.append(product.unit(u.id).choose(ids))
+            if waiting:         # a pick of some parts: its own copy (Unit.choose), never the product's unit
+                keep[-1].waiting = waiting
+        else:
+            skipped.append({"unit": u.id, "part": None, "title": u.title, "why": "noPart", "needs": []})
+    return keep, skipped

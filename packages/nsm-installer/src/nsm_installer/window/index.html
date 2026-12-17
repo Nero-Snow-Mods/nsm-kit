@@ -45,6 +45,8 @@
   div.thumb { display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 11px;
               text-align: center; padding: 4px; }
   .packs .row { padding: 7px 0; }
+  .row.off .name, .row.off .sub:not(.warn) { opacity: .45; }       /* a group's pack or part that can't go in (#57) */
+  .row.sub-part { padding-left: 24px; border-top: 0; }
   /* issue #42: the window is one column as tall as the window. The top (header, game) stays at the top, the log and the
      footer at the bottom, and the packs take the height between, their list scrolling in its own box. Only when that
      list is at its least (about three rows, minHeight set by fit()) and still doesn't fit does the page scroll. */
@@ -141,6 +143,8 @@ let leaving = null, checking = false;   // the packs an install would leave behi
 // the parts picked per pack on its own page (#50): {pack: [part ids]}; a pack not in it keeps the pick installed.
 // choosing: the page shown ({unit, ticks: Set, error}), null on the main page
 let choices = {}, choosing = null;
+// a group's page (#57): the packs of a group picked there, {group: [pack ids]}; a group not in it installs piecewise
+let members = {};
 let rfr = null;     // REFramework in the game and a download of it found (reframework --check); null = not asked yet
 let rfErr = null;   // why the last REFramework install failed: shown in full in its row
 
@@ -188,6 +192,7 @@ window.addEventListener("beforeunload", e => { if (busy) { e.preventDefault(); e
     await install();
   }
   if (check && check.startsWith("parts:")) choose(check.slice(6));     // a test's check: a pack's parts page
+  if (check && check.startsWith("group:")) chooseGroup(check.slice(6));     // a test's check: a group's page (#57)
   if (check) {
     const buttons = [...$("app").querySelectorAll("button, input")].filter(b => !b.disabled)
                       .map(b => b.textContent.trim() || b.type);
@@ -280,10 +285,12 @@ function render() {
   const units = st.units || [], core = units.find(u => u.kind === "core");
   // a pack that goes with the core (withCore, #50) is part of the core's row: no card, no tick
   const packs = units.filter(u => u.kind === "pack" && !u.withCore), bound = units.filter(u => u.kind === "pack" && u.withCore);
+  const groups = st.groups || [];
   const rfs = st.reframework, rfOk = !rfs || (rfs.installed && !rfs.tooOld);
   const dlcs = st.dlc || [], rf = rfOk && dlcs.every(d => d.ok);     // nothing installs without REFramework or a required DLC (#54)
   const can = found && !busy && !g.running;     // nothing installs, repairs or uninstalls without the game (issue #3)
   $("play").innerHTML = playButton(st, can, rf);
+  if (choosing?.group) return groupPage(groups.find(g => g.id === choosing.group), can && rf);
   if (choosing) return partsPage(packs.find(p => p.unit === choosing.unit), can);
   let h = "";
   if ((st.problems || []).length && found)
@@ -320,7 +327,13 @@ function render() {
       ${p.installed ? `<button class="danger" onclick="run('uninstall', [${arg(p.unit)}])" ${can ? "" : "disabled"}>${te("button.uninstall")}</button>` : ""}
     </div>`;
   }
+  const drawn = new Set();
   for (const p of packs.filter(p => !p.unknown)) {
+    if (p.group) {      // a group's packs are one row, in the place of its first (#57)
+      if (!drawn.has(p.group) && groups.some(g => g.id === p.group)) h += groupRow(groups.find(g => g.id === p.group), can && rf);
+      drawn.add(p.group);
+      continue;
+    }
     const sg = p.sourceGame, sgFound = !sg || sg.found, b = p.build, stale = b && b.current === false && p.installed;
     const badge = p.installed ? (stale ? `<span class="badge warn" title="${esc(b.why)}">${te("badge.updateReady")}</span>`
                                        : `<span class="badge ok">${te("badge.installed")}</span>`)
@@ -347,7 +360,7 @@ function render() {
     </div>`;
   }
   h += `</div>`;
-  const want = [...picked].filter(u => u !== core?.unit),
+  const want = [...picked].filter(u => u !== core?.unit && !(groups.some(g => g.id === u) && !groupUsable(groups.find(g => g.id === u)))),
         n = want.length + (picked.has(core?.unit) || (core && bound.length && coreDue()) ? 1 : 0);
   if (leaving) {
     const gvn = {...gv, name: env.name};
@@ -549,6 +562,102 @@ async function chosen() {
   choices[p.unit] = ids; picked.add(p.unit); choosing = null; render();
 }
 
+// ------------------------------------------------------------ a group of packs (#57): one row, its own page
+const groupPacks = g => g.members.map(id => st.units.find(u => u.unit === id)).filter(Boolean);
+// a part that may go in now: its needs met by what is installed (the engine's unmet; a pack picked in the same install
+// counts too when it runs: the engine picks piecewise)
+const partOk = x => !(x.unmet || []).length;
+// a pack of a group that can be picked: its game found and one part at least that may go in; else it is greyed
+const memberUsable = p => (!p.sourceGame || p.sourceGame.found) && (!(p.parts || []).length || p.parts.some(partOk));
+const groupUsable = g => groupPacks(g).some(memberUsable);
+
+function groupRow(g, can) {
+  const ps = groupPacks(g), inst = ps.filter(p => p.installed), usable = groupUsable(g);
+  const stale = inst.some(p => p.build && p.build.current === false);
+  const badge = inst.length ? (stale ? `<span class="badge warn">${te("badge.updateReady")}</span>` : `<span class="badge ok">${te("badge.installed")}</span>`)
+              : `<span class="badge">${te("badge.notInstalled")}</span>`;
+  if (!usable) picked.delete(g.id);
+  const bytes = inst.reduce((n, p) => n + (p.bytes || 0), 0);
+  const contents = {};
+  for (const p of ps) for (const [k, v] of Object.entries(p.contents || {})) (contents[k] ||= []).push(...(v || []));
+  const n = members[g.id] ? members[g.id].length : 0;
+  return `<div class="row">
+    <input type="checkbox" ${picked.has(g.id) ? "checked" : ""} ${usable && can ? "" : "disabled"} onchange="pick(${arg(g.id)}, this.checked)">
+    ${thumb(null, true, "")}
+    <div class="grow"><div class="name">${esc(g.title)}</div>
+      ${g.description ? `<div class="sub wrap">${esc(g.description)}</div>` : ""}
+      ${includes({unit: g.id, contents})}
+      ${n ? `<div class="sub">${te("group.some", {n, of: ps.length})}</div>` : ""}
+      <div class="sub wrap">${usable ? (bytes ? te("pack.size", {size: gb(bytes)}) + " " : "") + te("group.sub") : te("group.none")}</div></div>
+    <button onclick="chooseGroup(${arg(g.id)})" ${can ? "" : "disabled"}>${te("parts.choose")}</button>
+    ${badge}
+    ${inst.length ? `<button class="danger" onclick="run('uninstall', [${arg(g.id)}])" ${can ? "" : "disabled"}>${te("button.uninstall")}</button>` : ""}
+  </div>`;
+}
+
+function chooseGroup(gid) {
+  const g = st.groups.find(x => x.id === gid);
+  if (!g) return;
+  const ticks = {};
+  for (const p of groupPacks(g)) {
+    if (!memberUsable(p)) { ticks[p.unit] = new Set(); continue; }
+    const had = members[gid] ? (members[gid].includes(p.unit) ? pickOf(p) : []) : pickOf(p);
+    ticks[p.unit] = new Set(had.filter(id => partOk(p.parts.find(x => x.id === id) || {})));
+  }
+  choosing = {group: gid, ticks, error: null, checking: false};
+  render();
+  document.body.scrollTo({top: 0});
+}
+
+function groupPage(g, can) {
+  const c = choosing;
+  let h = `<section><h2>${te("parts.heading", {pack: g.title})}</h2><div class="sub wrap">${te("group.body")}</div>`;
+  for (const p of groupPacks(g)) {
+    const sg = p.sourceGame, sgFound = !sg || sg.found, ok = memberUsable(p);
+    const about = [p.bytes ? te("pack.size", {size: gb(p.bytes)}) : "", sg ? te("pack.sourceNeededFor", {game: sg.title}) : ""].filter(Boolean).join(" ");
+    h += `<div class="row${ok ? "" : " off"}">
+      <div class="grow"><div class="name">${esc(p.title)}</div>
+        ${includes(p)}
+        ${!sgFound ? `<div class="sub wrap">${te("pack.sourceNotInstalled", {game: sg.title})}</div>`
+          : !ok ? `<div class="sub wrap">${te("group.noHost")}</div>` : about ? `<div class="sub wrap">${about}</div>` : ""}</div>
+      ${!sgFound ? shop(sg.stores, "game:" + sg.id) : ""}${sg && !sgFound && st.games?.[sg.id]?.locate ? locateBtn(sg.id) : ""}
+      ${p.installed ? `<span class="badge ok">${te("badge.installed")}</span>` : ""}</div>`;
+    for (const x of p.parts || []) {
+      const on = ok && partOk(x) && can && !c.checking;
+      h += `<div class="row sub-part${ok && partOk(x) ? "" : " off"}"><input type="checkbox" ${c.ticks[p.unit].has(x.id) ? "checked" : ""} ${on ? "" : "disabled"}
+          onchange="tickMember(${arg(p.unit)}, ${arg(x.id)}, this.checked)">
+        <div class="grow"><div class="name">${esc(x.title)}</div>
+          ${x.brings?.length ? `<div class="sub wrap">${te("parts.brings", {list: x.brings.join(", ")})}</div>` : ""}
+          ${(x.unmet || []).length ? `<div class="sub warn wrap">${te("group.needs", {what: x.unmet.map(n => n.join(" " + t("group.or") + " ")).join(", ")})}</div>` : ""}
+          <div class="sub">${measure(x)}</div></div></div>`;
+    }
+  }
+  const any = Object.values(c.ticks).some(s => s.size);
+  const why = !any ? te("group.pickNone") : c.error ? esc(c.error) : "";
+  if (why) h += `<div class="problems" style="margin-top:10px"><div>${why}</div></div>`;
+  h += `<div class="actions" style="margin-top:14px">
+    <button class="primary" onclick="groupChosen()" ${any && can && !c.checking ? "" : "disabled"}>${te(c.checking ? "parts.checking" : "parts.done")}</button>
+    <button onclick="choosing = null; render()">${te("parts.back")}</button></div></section>`;
+  $("app").innerHTML = h;
+  return fit();
+}
+
+function tickMember(unit, id, on) { on ? choosing.ticks[unit].add(id) : choosing.ticks[unit].delete(id); choosing.error = null; render(); }
+
+// Done: checked as an install would check it (a dry run), then kept: the packs with a tick go in, each with its ticks
+async function groupChosen() {
+  const gid = choosing.group, core = st.units.find(u => u.kind === "core").unit;
+  const ids = Object.entries(choosing.ticks).filter(([, s]) => s.size).map(([u]) => u);
+  const parts = Object.fromEntries(ids.map(u => [u, [...choosing.ticks[u]]]));
+  choosing.checking = true; render();
+  let r = null;
+  try { r = await api().plan([core, ...ids], parts); } catch {}
+  choosing.checking = false;
+  if (r && r.ok === false && r.code === 11) { choosing.error = t("parts.unplayable", {why: r.error}); render(); return; }
+  for (const u of ids) choices[u] = parts[u];
+  members[gid] = ids; picked.add(gid); choosing = null; render();
+}
+
 // Locate...: the player shows us a game's folder; remembered (nsm-install locate), then everything is looked at again
 async function locate(gid) {
   const r = await api().locate(gid);
@@ -589,7 +698,8 @@ function started(r) {
 // with are listed with Continue and Go back before anything starts (#48). Go back changes nothing.
 async function install() {
   const core = st.units.find(u => u.kind === "core").unit;
-  const units = [core, ...[...picked].filter(u => u !== core)];
+  // a group picked on its page goes as the packs ticked there; else as the group (the engine picks piecewise, #57)
+  const units = [core, ...[...picked].filter(u => u !== core).flatMap(u => members[u] || [u])];
   checking = true; render();
   let plan = null;
   try { plan = await api().plan(units, partsOf(units)); } catch {}

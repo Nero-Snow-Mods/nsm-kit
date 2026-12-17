@@ -73,6 +73,19 @@ def rule_errors(doc):
     for i in ids:
         if i in ("all",):
             out.append(f"unit id {i!r} is reserved (the command line's 'all')")
+    gids = [g.get("id") for g in doc.get("groups", [])]
+    for i in sorted({i for i in gids if gids.count(i) > 1}):
+        out.append(f"group id {i!r} is used twice")
+    for i in sorted(set(gids) & set(ids)):
+        out.append(f"group id {i!r} is also a unit's id")
+    for i in gids:
+        if i in ("all",):
+            out.append(f"group id {i!r} is reserved (the command line's 'all')")
+    for p in doc.get("packs", []):
+        if "group" in p and p["group"] not in gids:
+            out.append(f"pack {p.get('id')!r}: group {p['group']!r} is not one of groups")
+        if "group" in p and p.get("withCore"):
+            out.append(f"pack {p.get('id')!r}: a pack that goes with the core (withCore) is in no group")
     for p in doc.get("packs", []):
         sg = p.get("sourceGame")
         if sg is not None and sg not in games:
@@ -245,6 +258,7 @@ class Unit:
         self.order = d.get("order")
         self.released = d.get("released", True)
         self.with_core = bool(d.get("withCore"))     # installed and uninstalled with the core (#50)
+        self.group = d.get("group")                  # the group it is shown and installed in (#57), or None
         self.test = d.get("test", False)          # a dev pack shipped in a test package: its steps get NSM_TEST (#22)
         self.contents = d.get("contents")
         # the oldest product version of this pack this release still works with (DESIGN #21): an older one left out
@@ -375,6 +389,8 @@ class Product:
         self.target = d["target"]
         self.core = Unit(self, d["core"], "core")
         self.packs = {p["id"]: Unit(self, p, "pack") for p in d.get("packs", [])}
+        # packs shown and installed as one (#57): {id: {"id", "title", "order", "description"}}
+        self.groups = {g["id"]: g for g in d.get("groups", [])}
         rf = d.get("reframework")
         self.reframework = None if rf is None else {"file": "dinput8.dll", **rf}
         if self.reframework is not None:
@@ -408,6 +424,15 @@ class Product:
 
     def units(self):
         return [self.core, *sorted(self.packs.values(), key=Unit.sort_key)]
+
+    def members(self, gid):
+        """A group's packs, in load order."""
+        return [u for u in self.units()[1:] if u.group == gid]
+
+    def shown_title(self, unit):
+        """A pack's title where the player sees one name for it: its group's for a pack in a group (the index file's
+        titles, a mod's boot list: one line for the group, #57)."""
+        return self.groups[unit.group]["title"] if unit.group in self.groups else unit.title
 
     def game_title(self, gid):
         return self.games.get(gid, {}).get("name", gid)

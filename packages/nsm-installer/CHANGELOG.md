@@ -3,6 +3,17 @@
 Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
 or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
 
+## 0.9.0
+Players affected: yes, from a mod's next release packaged with it: a mod can show several packs as one (REmix's Costume
+Pack, its costumes from several games), with a page listing its packs and their parts; it installs what the player's
+PC has the games and characters for.
+- Groups of packs (#57, DESIGN #23): the product file's `groups` and a pack's `group`; one row in the window and a page
+  of its packs with their parts, greyed with a notice where a game or a needed part is missing; `install <group>`
+  installs piecewise (packs whose game is found, parts whose needs are met, the rest in the report's `skipped` and
+  remembered as `waiting`), `uninstall <group>` its installed packs; the index names its packs by the group's title.
+- `status` gives each part `unmet` (its needs not met by what is installed) and lists `groups`.
+- The window heads a pack's costume parts "Costumes" (`parts.kind.costumes`).
+
 ## 0.8.2
 Players affected: yes, from a mod's next release packaged with it: an update that reruns a step which edits another
 step's files in place no longer forgets those files, so the next update doesn't refuse that step as writing where it

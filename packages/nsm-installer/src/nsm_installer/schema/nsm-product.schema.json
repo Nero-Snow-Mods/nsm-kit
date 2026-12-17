@@ -237,6 +237,13 @@
    },
    "description": "Each pack: a unit installed on top of the core."
   },
+  "groups": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/group"
+   },
+   "description": "Packs shown as one (#57): a group is one row in the window's pack list whose page lists its packs (each named by `group`), each with its parts. Installing a group installs, piecewise, those of its packs whose source game is found and only their parts whose needs are met; it has no files, record or build of its own."
+  },
   "packFiles": {
    "type": "array",
    "items": {
@@ -757,6 +764,10 @@
       "$ref": "#/$defs/part"
      },
      "description": "What a player may install of the pack on its own (issue #50): each part names the steps it needs by its id in a step's parts. Left out (or one part): the pack installs whole."
+    },
+    "group": {
+     "$ref": "#/$defs/id",
+     "description": "The group it is shown in (an id of groups, #57): the window lists it on the group's page, not in the pack list; its title is its name there."
     }
    }
   },
@@ -894,6 +905,34 @@
       "type": "string",
       "pattern": "^https://"
      }
+    }
+   }
+  },
+  "group": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "title"
+   ],
+   "description": "Packs shown and installed as one (#57).",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id",
+     "description": "Its id on the command line (install <group>): unique among the units' and groups' ids."
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Its name in the pack list and in the index file's titles of its packs."
+    },
+    "order": {
+     "type": "integer",
+     "description": "Its place in the window's pack list, as a pack's order."
+    },
+    "description": {
+     "type": "string",
+     "description": "A line under its title in the pack list."
     }
    }
   }
