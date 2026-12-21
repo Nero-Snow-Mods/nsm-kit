@@ -120,7 +120,8 @@ class Game:
         """{"missing": [...], "changed": [...]} for a record's files (quick: by size only). A file whose size and mtime
         are still the ones its install recorded is unchanged without reading it (REmix DESIGN #114); a file still hard
         linked to its build file is the build's own (REmix DESIGN #76). A changed file of an ifAbsent item is "handedOver",
-        not "changed": another mod's copy of a shared third-party piece now, which this product leaves alone (#28)."""
+        not "changed": another mod's copy of a shared third-party piece now, which this product leaves alone (#28); unless
+        the item's `ours` marks it as this mod's own (another build of it, #68): then it is neither, ours to replace."""
         missing, changed, handed = [], [], []
         unit = self.product.unit(record.get("unit"))
         build = Path(record["from"]["build"]) if record.get("linked") and record.get("from", {}).get("build") else None
@@ -136,8 +137,32 @@ class Game:
             elif build and F.linked_to(path, build / f["path"]):
                 continue
             elif st.st_size != f["size"] or (not quick and F.sha256(path) != f["sha256"]):
-                (handed if unit is not None and unit.if_absent(f["path"]) else changed).append(f["path"])
+                if unit is None or not unit.if_absent(f["path"]):
+                    changed.append(f["path"])
+                elif not self.own_copy(unit, f["path"]):
+                    handed.append(f["path"])
         return {"missing": missing, "changed": changed, "handedOver": handed}
+
+    def own_copy(self, unit, rel):
+        """Whether the file at rel is this mod's own copy, record or no record: its ifAbsent item's `ours` text is in it
+        (#68: a player who deletes reframework/ loses the records, not a file in the game's top folder)."""
+        mark = (unit.if_absent(rel) or {}).get("ours")
+        try:
+            return bool(mark) and mark.encode() in self.at(rel).read_bytes()
+        except OSError:
+            return False
+
+    def going_without(self, unit, left):
+        """[{unit, files, without, message}] for files left alone as another mod's (`left`) whose item says what the
+        player goes without then (#68): told, never a problem, since the rest of the mod works."""
+        by = {}
+        for rel in left:
+            if text := (unit.if_absent(rel) or {}).get("without"):
+                by.setdefault(text, []).append(rel)
+        game, name = self.product.target_game["name"], self.product.name
+        return [{"unit": unit.id, "files": rels, "without": text,
+                 "message": f"{', '.join(rels)} in {game}'s folder is another mod's, so {name} leaves it alone. {text}"}
+                for text, rels in by.items()]
 
     def claimed(self):
         """{path: unit} of every file this product's records list."""

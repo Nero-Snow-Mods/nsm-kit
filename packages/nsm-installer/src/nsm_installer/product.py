@@ -119,6 +119,15 @@ def rule_errors(doc):
             for key in ("to", "built", "from"):
                 if "{" in spec.get(key, "").replace("{unit}", ""):
                     out.append(f"{u.get('id')}: {spec[key]}: the only placeholder is {{unit}}")
+        for spec in u.get("files", []):
+            for key in ("without", "ours"):
+                if spec.get(key) and not spec.get("ifAbsent"):
+                    out.append(f"{u.get('id')}: {spec.get('from')}: {key} is only for an ifAbsent item (#68)")
+    mine = [f.rstrip("/").lower() for f in doc.get("ownFolders", []) + doc.get("playerData", [])]
+    for rel in doc.get("logs", []):     # deleted without asking: a wildcard may only reach what is this mod's own
+        top = F.literal_prefix(rel).lower()
+        if any(c in rel for c in "*?") and not any(top == m or top.startswith(m + "/") for m in mine):
+            out.append(f"logs: {rel} is a pattern outside ownFolders and playerData: it could delete other mods' files")
     built = [(u.get("id"), s["built"].replace("{unit}", u.get("id") or "x").rstrip("/"), bool(s.get("include")))
              for u in units for s in u.get("files", doc.get("packFiles", []) if u is not doc.get("core") else [])
              if "built" in s]
@@ -265,8 +274,12 @@ class Unit:
         # of an install is listed and uninstalled; None: any version works
         self.works_with_from = d.get("worksWithFrom")
         specs = d.get("files") if "files" in d else (product.d.get("packFiles", []) if kind == "pack" else [])
+        # "to": "." is the game's own folder: paths there have no folder part (#68)
         put = lambda v: v.replace("{unit}", self.id) if isinstance(v, str) else v    # noqa: E731
         self.specs = [{k: [put(x) for x in v] if isinstance(v, list) else put(v) for k, v in s.items()} for s in specs]
+        for s in self.specs:
+            if "to" in s:
+                s["to"] = "" if s["to"].rstrip("/") == "." else s["to"].rstrip("/") + "/"
         self.all_steps = list(d.get("steps", []))     # its build steps (steps.py, DESIGN #15), dev-only ones too
         # the steps a build runs: a dev-only step (`released: false`, #18) only in a dev checkout's --dev run
         self.steps = [s for s in self.all_steps if product.dev or s.get("released", True)]
@@ -346,20 +359,21 @@ class Unit:
             src = self.product.root / s["from"]
             for rel, path in F.walk(src, src).items():
                 if not s.get("include") or any(F.matches(p, rel) for p in s["include"]):
-                    out[f"{s['to'].rstrip('/')}/{rel}"] = (path, False)
+                    out[s["to"] + rel] = (path, False)
         out.update((rel, (p, True)) for rel, p in self.built_files(build).items())
         return dict(sorted(out.items()))
 
     def if_absent(self, rel):
-        """Whether rel comes from a shipped files item with ifAbsent (issue #28): a third-party piece other mods also
-        ship, installed only where nothing is, and left alone once another copy is there."""
+        """The shipped files item with ifAbsent rel comes from, or None (issue #28): a piece other mods may also have,
+        installed only where nothing is, and left alone once another copy is there. Its `without` says what the player
+        goes without then, its `ours` is a text in the file that marks any copy as this mod's own (#68)."""
         for s in self.specs:
             if s.get("ifAbsent") and "from" in s:
-                to = s["to"].rstrip("/") + "/"
+                to = s["to"]
                 if rel.startswith(to) and (not s.get("include") or any(F.matches(p, rel[len(to):])
                                                                         for p in s["include"])):
-                    return True
-        return False
+                    return s
+        return None
 
     def files(self, build):
         """{path in the game: the file to install}."""
@@ -399,6 +413,7 @@ class Product:
         self.backups = f"{self.records}/backup"
         self.index = (d.get("index") or {}).get("path")
         self.player_data = d.get("playerData", [])
+        self.logs = d.get("logs", [])       # what the mod writes that no one keeps: gone with the whole mod (#68)
         self.own_folders = d.get("ownFolders", [])
         self.shared = d.get("shared", [])
         self.never_loose = d.get("neverLoose", [])

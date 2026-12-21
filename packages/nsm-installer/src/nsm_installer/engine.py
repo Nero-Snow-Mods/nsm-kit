@@ -467,12 +467,13 @@ def _build_and_install(product, game, build, todo, builds, ctxs, present, found,
         changed = check["changed"]
         # ifAbsent files (#28): another copy there (anyone's, or one of ours another mod has changed since) stays
         left = sorted(rel for rel in srcs if unit.if_absent(rel) and (rel in check["handedOver"] or (
-            rel not in mine and (rel in claimed or game.at(rel).exists()))))
+            rel not in mine and (rel in claimed or (game.at(rel).exists() and not game.own_copy(unit, rel))))))
         if left:
             srcs = {rel: s for rel, s in srcs.items() if rel not in left}
             log(f"{unit.id}: {len(left)} files already in the game, left alone (e.g. {left[0]})")
         theirs = [rel for rel in srcs if rel in claimed]
-        foreign = [rel for rel in srcs if rel not in mine and rel not in claimed and game.at(rel).exists()]
+        foreign = [rel for rel in srcs if rel not in mine and rel not in claimed and game.at(rel).exists()
+                   and not game.own_copy(unit, rel)]        # ours with its record lost (#68): simply replaced
         if theirs:
             conflicts[unit.id] = {"ownedByOther": theirs}
         elif (changed or foreign) and not force:
@@ -489,6 +490,7 @@ def _build_and_install(product, game, build, todo, builds, ctxs, present, found,
     _space(game, plan, present, link, build)
     report = {"game": str(game.root), "build": str(build), "dryRun": dry_run, "version": product.version,
               "builds": {u: st["why"] for u, st in builds.items()}, "removals": list(removals),
+              "notices": [n for p in plan.values() for n in game.going_without(p["unit"], p["leftAlone"])],
               "units": [{"unit": uid, "title": p["unit"].title, "files": len(p["sources"]), "reinstall": p["reinstall"],
                          "overwrites": len(p["changed"]) + len(p["foreign"]), "safetyCopies": len(p["foreign"]),
                          **({"leftAlone": p["leftAlone"]} if p["leftAlone"] else {}),
@@ -825,32 +827,37 @@ def uninstall(product, units, *, game_dir=None, force=False, keep_changed=False,
             if product.index:
                 game.at(product.index).unlink(missing_ok=True)
                 F.prune_empty_parents(game.root, [product.index], product.own_folders)
+            kept = {rel for x in report["units"] for rel in x.get("kept", [])}
+            report["logs"] = _purge(game, product.logs, kept)
             if purge:
                 report["purged"] = _purge(game, product.player_data)
             # ours only (the records' folders, the player data's), never REFramework's own reframework/ folders
-            F.remove_empty_dirs(game.root, [product.backups, product.records, RECORDS, *product.player_data])
+            F.remove_empty_dirs(game.root, [product.backups, product.records, RECORDS, *product.player_data,
+                                             *product.logs])
             F.remove_empty_dirs(game.root, made)      # then folders our installs made that only held those
     return report
 
 
-def _purge(game, folders):
-    """Delete the player data: its folders whole, its files and the files its patterns match (#29); only once no unit
-    is installed. The folders a file sat in go too while empty, inside the product's ownFolders."""
+def _purge(game, folders, keep=()):
+    """Delete the player data, or the mod's logs (#68): its folders whole, its files and the files its patterns match
+    (#29), but never one of `keep`; only once no unit is installed. The folders a file sat in go too while empty, inside the product's ownFolders."""
     gone = []
     for rel in folders:
         d = game.at(rel)
         pattern = any(c in rel for c in "*?")
         if pattern or d.is_file():
             files = game.found(rel) if pattern else [rel]
+            files = [f for f in files if f not in keep]
             for f in files:
                 game.at(f).unlink()
                 gone.append(f)
             F.prune_empty_parents(game.root, files, game.product.own_folders)
             continue
         for f in sorted(d.rglob("*"), key=lambda p: -len(p.parts)) if d.is_dir() else ():
-            if f.is_file():
+            rel = f.relative_to(game.at()).as_posix()
+            if f.is_file() and rel not in keep:
                 f.unlink()
-                gone.append(f.relative_to(game.at()).as_posix())
+                gone.append(rel)
             elif f.is_dir() and not any(f.iterdir()):
                 f.rmdir()
     return gone
@@ -1086,7 +1093,7 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
                      "movable": movable, "chosen": bool(games.settings(product).get("dataFolder")),
                      "cacheBytes": _size(build.parent / "cache")},       # the steps' cache (#25): 0 when none
            "core": {"id": product.core.id, "alone": product.core.d.get("alone", True)},
-           "units": [], "problems": []}
+           "units": [], "problems": [], "notices": []}
     game = Game(result["path"], product) if result["found"] else None
     given_all = _sources(sources, [p.id for p in product.units()[1:]], product.packs) if sources else {}
     out["games"] = _games_status(product, {product.target: result}, given_all)
@@ -1146,6 +1153,10 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
                 out["problems"].append(f"{unit.id}: its last build stopped at step {u['build']['unfinished'][0]}; "
                                        "install it again to finish the build")
         out["units"].append(_unit_status(game, u, m, quick, out["problems"]))
+        if game:        # before an install too: the player knows before he installs (#68)
+            left = u.get("leftAlone", []) if m else [rel for rel in unit.files(None) if unit.if_absent(rel)
+                                                     and game.at(rel).exists() and not game.own_copy(unit, rel)]
+            out["notices"] += game.going_without(unit, left)
     shown = {u["unit"] for u in out["units"]}
     out["groups"] = [{"id": gid, "title": g["title"], "order": g.get("order"),
                       **({"description": g["description"]} if g.get("description") else {}),
@@ -1185,7 +1196,8 @@ def _unit_status(game, u, m, quick, problems):
         unit = game.product.unit(u["unit"])
         mine = {f["path"] for f in m["files"]}
         left = sorted(check["handedOver"] + [rel for rel in (unit.files(None) if unit else {}) if unit.if_absent(rel)
-                                             and rel not in mine and game.at(rel).exists()])
+                                             and rel not in mine and game.at(rel).exists()
+                                             and not game.own_copy(unit, rel)])
         if left:
             u["leftAlone"] = left           # ifAbsent files another copy of is in the game (#28)
         if not u["complete"]:
