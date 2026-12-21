@@ -301,6 +301,13 @@
    },
    "description": "What the mod writes while playing (scores, settings, logs): folders, files or patterns (a file in a folder a unit installs into, #29); no unit's, kept on uninstall unless --purge with the whole mod (REmix DESIGN #60)."
   },
+  "logs": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/pattern"
+   },
+   "description": "What the mod writes that nobody keeps (a start-up log): folders, files or patterns, deleted when the whole mod is uninstalled, purge or not, also inside playerData (#68). A pattern with a wildcard must be inside ownFolders or playerData."
+  },
   "shared": {
    "type": "array",
    "description": "Files only this mod may write (DESIGN #13; the DMC5 chassis's shared screens): status names another writer's copy.",
@@ -637,6 +644,16 @@
       "ifAbsent": {
        "type": "boolean",
        "description": "A third-party piece other mods also ship (issue #28): installed only where nothing is at its path; a copy already there, or one another mod changed since ours went in, is left alone and isn't ours."
+      },
+      "without": {
+       "type": "string",
+       "minLength": 1,
+       "description": "With ifAbsent: what the player goes without while another mod's copy is there, as a plain sentence; the window, status and the install say it (#68)."
+      },
+      "ours": {
+       "type": "string",
+       "minLength": 8,
+       "description": "With ifAbsent: a text inside the file (an export's name) that no other mod's copy has: a copy holding it is this mod's own, also with no record of it, so it is replaced and uninstalled as ours (#68)."
       },
       "note": {
        "type": "string"

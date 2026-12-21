@@ -71,6 +71,8 @@
   .sub.warn { color: var(--warn); margin-top: 2px; }
   .problems { background: #2a1d10; border: 1px solid #5a4116; color: #f2d394; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
   .problems div + div { margin-top: 4px; }
+  .notices { background: #16191d; border: 1px solid #343a42; color: #c9d1d9; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
+  .notices div + div { margin-top: 4px; }
   .block { background: #2b1416; border: 1px solid #6b2328; border-radius: var(--radius); padding: 20px; }
   .block h2 { color: #f0a3a8; }
   .bar { height: 10px; background: var(--panel2); border-radius: 99px; overflow: hidden; margin: 10px 0 8px; }
@@ -295,6 +297,9 @@ function render() {
   let h = "";
   if ((st.problems || []).length && found)
     h += `<div class="problems">${st.problems.map(p => `<div>${esc(p)}</div>`).join("")}</div>`;
+  // another mod's file left alone, and what the player goes without (#68): nothing is broken, so not a problem
+  if ((st.notices || []).length && found)
+    h += `<div class="notices">${st.notices.map(n => `<div>${te("notice.leftAlone", {...gv, file: n.files.join(", "), without: n.without})}</div>`).join("")}</div>`;
   // the target game: found (its folder) or not on this PC (the placeholder, a plain message, Locate... only)
   h += `<section><h2>${te("game.heading")}</h2><div class="row">${thumb(found && g.id, false, found ? "" : g.title)}<div class="grow">
     <div class="name">${esc(g.title)}</div>

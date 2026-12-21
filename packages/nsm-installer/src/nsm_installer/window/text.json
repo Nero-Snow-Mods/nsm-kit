@@ -16,6 +16,7 @@
  "game.running": "Running: close the game first",
  "game.notInstalled": "{game} isn't installed on this PC",
  "game.notInstalledSub": "Nothing can be installed until it is found. If it is in an unusual folder, press Locate... and show {name} the folder with {exe}.",
+ "notice.leftAlone": "{file} in the folder of {game} is another mod's, so {name} leaves it alone. {without}",
  "locate": "Locate...",
  "locate.pickTarget": "Show {name} the folder of {game} (the one with {exe})",
  "locate.pickSource": "Show {name} the install folder of {game} (the one with {exe})",

@@ -3,6 +3,15 @@
 Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
 or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
 
+## 0.11.0
+Players affected: yes, from a mod's next release that uses it: when another mod already has a file of the same name in
+the game's folder, the window says so and what the player goes without; the rest of the mod installs as before.
+- A shipped `files` item's `"to": "."`: the game's own top folder (#68, DESIGN #25).
+- On an `ifAbsent` item, `without` (what the player goes without while another mod's copy is there: `notices` in
+  status, the install and its dry run, a box in the window, a `note:` line) and `ours` (a text in the file that marks
+  any copy as the mod's own: replaced and uninstalled as ours, also when its record was lost).
+- `logs`: files the mod writes that nobody keeps, deleted when the whole mod is uninstalled.
+
 ## 0.10.1
 Players affected: rarely; a build in a deep folder (Windows' long paths off) no longer reruns steps whose files are
 there.

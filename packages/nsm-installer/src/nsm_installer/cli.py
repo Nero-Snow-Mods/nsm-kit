@@ -121,6 +121,8 @@ def human_status(s):
         print(line)
     for p in s["problems"]:
         print(f"problem: {p}")
+    for n in s["notices"]:
+        print(f"note: {n['message']}")
 
 
 def main(argv=None):
@@ -327,6 +329,8 @@ def main(argv=None):
             elif u.get("kept"):
                 extra = f", kept {len(u['kept'])} changed files"
             print(f"{verb} {u['unit']}: {u['files'] if u['files'] is not None else 'its'} files{extra}")
+        for n in out.get("notices", []):
+            print(f"note: {n['message']}")
         if out.get("purged") is not None:
             print(f"purged {len(out['purged'])} files of player data")
     return OK
