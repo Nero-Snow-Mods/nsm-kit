@@ -106,6 +106,16 @@ def _need_dlc(product, game):
                            dlc=gone)
 
 
+def _need_own_files(game, units, present):
+    """Another mod's copy of a file the mod can't run without (an ifAbsent item's `needed`, #70): refused before
+    anything is built, --force or not (it is never replaced); the other mod stays as it is."""
+    bad = [b for u in units if any(s.get("needed") for s in u.specs)
+           for b in game.cant_run_beside(u, game.other_copies(u, present.get(u.id)))]
+    if bad:
+        raise InstallError(CONFLICT, " ".join(b["message"] for b in bad) + " Nothing was written.",
+                           cantRunBeside=[f for b in bad for f in b["files"]])
+
+
 def _not_running(product):
     exe = product.target_game["exe"]
     if games.game_running(exe):
@@ -347,6 +357,7 @@ def install(product, units=None, *, game_dir=None, build=None, sources=None, for
                              f"{s['title']}: none of its parts can be played" for s in skipped)
             raise InstallError(MISSING, f"nothing of {', '.join(product.groups[g]['title'] for g in named_groups)} can "
                                         f"be installed here: {said}. Nothing was written.", skipped=skipped)
+    _need_own_files(game, [product.core] + [u for u in todo if not u.is_core], present)
     packs = [u for u in todo if not u.is_core]
     found = {}
     for pack in packs:
@@ -1154,9 +1165,9 @@ def status(product, *, game_dir=None, build=None, sources=None, quick=False, dev
                                        "install it again to finish the build")
         out["units"].append(_unit_status(game, u, m, quick, out["problems"]))
         if game:        # before an install too: the player knows before he installs (#68)
-            left = u.get("leftAlone", []) if m else [rel for rel in unit.files(None) if unit.if_absent(rel)
-                                                     and game.at(rel).exists() and not game.own_copy(unit, rel)]
+            left = u.get("leftAlone", []) if m else game.other_copies(unit, None)
             out["notices"] += game.going_without(unit, left)
+            out["problems"] += [b["message"] for b in game.cant_run_beside(unit, left)]
     shown = {u["unit"] for u in out["units"]}
     out["groups"] = [{"id": gid, "title": g["title"], "order": g.get("order"),
                       **({"description": g["description"]} if g.get("description") else {}),
@@ -1194,10 +1205,7 @@ def _unit_status(game, u, m, quick, problems):
                   "buildId": m.get("buildId"), "installedAt": m.get("installedAt"), "files": len(m["files"]),
                   "missing": check["missing"], "changed": check["changed"], "safetyCopies": m.get("restore", [])})
         unit = game.product.unit(u["unit"])
-        mine = {f["path"] for f in m["files"]}
-        left = sorted(check["handedOver"] + [rel for rel in (unit.files(None) if unit else {}) if unit.if_absent(rel)
-                                             and rel not in mine and game.at(rel).exists()
-                                             and not game.own_copy(unit, rel)])
+        left = game.other_copies(unit, m, check["handedOver"]) if unit else sorted(check["handedOver"])
         if left:
             u["leftAlone"] = left           # ifAbsent files another copy of is in the game (#28)
         if not u["complete"]:

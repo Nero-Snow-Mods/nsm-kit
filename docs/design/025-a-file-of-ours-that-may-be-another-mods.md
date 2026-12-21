@@ -16,6 +16,9 @@ mod changes it. Added for every mod:
   the first install as well. It is never a problem: nothing is broken and nothing needs doing.
 - **`ours`** (on an `ifAbsent` item): a text inside the file that no other mod's copy has, such as an export's name. A
   copy holding it is this mod's own with or without a record: replaced on install, removed on uninstall, no notice.
+- **`needed`** (on an `ifAbsent` item, #70): the mod can't run beside another mod's copy. An install refuses before
+  anything is built or written, `--force` or not, and says so with `without` as what to do; `status` lists it as a
+  problem; an uninstall works as ever. One value, so a mod turns it on with the release that starts to need the file.
 - **`logs`** (product): what the mod writes that nobody keeps. Deleted when the whole mod is uninstalled, purge or not,
   also inside `playerData`; never a changed file the player keeps. A pattern with a wildcard must be inside
   `ownFolders` or `playerData`, so it can't reach another mod's files.
@@ -32,7 +35,8 @@ mod changes it. Added for every mod:
 - **The version resource (company, product name) as the mark:** a proxy often copies the original's; a text the mod
   picks is as easy and can't be shared by accident.
 - **The log as `playerData`:** it stays after an uninstall, which is right for scores and wrong for a log.
-- **The notice as one of status's `problems`:** those ask the player to fix something.
+- **The notice as one of status's `problems`:** those ask the player to fix something (as `needed` does).
+- **`needed` as a warning with the install going on:** the player would build for an hour and get a mod that stays off.
 
 ## Why
 The player keeps both mods, knows in one sentence what is missing, and an uninstall leaves the game as it was.

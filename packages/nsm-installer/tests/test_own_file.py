@@ -141,7 +141,7 @@ def test_the_rules(w):
     doc = json.loads((w.mod / "nsm-product.json").read_text(encoding="utf-8"))
     assert products.check(doc) == []
     del doc["core"]["files"][1]["ifAbsent"]
-    assert len([e for e in products.check(doc) if "only for an ifAbsent item" in e]) == 2
+    assert len([e for e in products.check(doc) if "only for an ifAbsent item" in e]) == 2, "without and ours"
     doc["logs"] = ["*.log", "reframework/data/demo/*.log", "proxy_log.txt"]
     assert [e for e in products.check(doc) if e.startswith("logs:")] == [
         "logs: *.log is a pattern outside ownFolders and playerData: it could delete other mods' files"]
@@ -167,3 +167,44 @@ def test_the_window_says_it(w):
     finally:
         r.close()
     assert f"{DLL} in the folder of Target Game is another mod's, so Demo Mod leaves it alone. {WITHOUT}" in shown["text"]
+
+
+def needs_it(w):
+    core = json.loads((w.mod / "nsm-product.json").read_text(encoding="utf-8"))["core"]
+    core["files"][1] |= {"needed": True, "without": "Take that mod out, then install again."}
+    w.edit(core=core)
+
+
+def test_needed_refuses_before_a_build(w, monkeypatch):
+    """#70: the mod can't run beside another mod's copy: nothing built, nothing written, --force or not."""
+    from conftest import expect
+    from nsm_installer import engine as e
+    from nsm_installer.errors import CONFLICT
+    needs_it(w)
+    monkeypatch.setattr(e, "_builds", lambda *a, **k: pytest.fail("got as far as the builds"))
+    write(w.game, {DLL: THEIRS})
+    before = tree(w.game)
+    for kw in ({}, {"force": True}, {"dry_run": True}):
+        err = expect(CONFLICT, w.install, ["base", "p1"], **kw)
+        assert "Demo Mod can't run beside it. Take that mod out" in err.message
+        assert err.details["cantRunBeside"] == [DLL]
+    assert tree(w.game) == before
+    s = w.status()
+    assert s["notices"] == [] and any("can't run beside it" in p for p in s["problems"])
+
+
+def test_needed_after_ours_then_out(w):
+    from conftest import expect
+    from nsm_installer.errors import CONFLICT
+    needs_it(w)
+    w.install(["base"])
+    assert w.status()["problems"] == []
+    w.install(["base"])
+    write(w.game, {DLL: OLDER})             # another build of ours is no other mod's
+    w.install(["base"])
+    write(w.game, {DLL: THEIRS})
+    assert any("can't run beside it" in p for p in w.status()["problems"])
+    expect(CONFLICT, w.install, ["base"])
+    expect(CONFLICT, w.install, ["p1"])     # a pack goes on the same core
+    w.uninstall(["base"])
+    assert (w.game / DLL).read_bytes() == THEIRS and not (w.game / INI).exists()

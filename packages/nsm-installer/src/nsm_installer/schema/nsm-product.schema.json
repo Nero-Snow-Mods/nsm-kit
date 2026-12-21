@@ -650,6 +650,10 @@
        "minLength": 1,
        "description": "With ifAbsent: what the player goes without while another mod's copy is there, as a plain sentence; the window, status and the install say it (#68)."
       },
+      "needed": {
+       "type": "boolean",
+       "description": "With ifAbsent: the mod can't run beside another mod's copy: an install refuses before anything is built and status lists a problem, both with `without` as what to do (#70)."
+      },
       "ours": {
        "type": "string",
        "minLength": 8,

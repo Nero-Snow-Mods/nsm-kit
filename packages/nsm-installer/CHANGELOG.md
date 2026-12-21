@@ -3,6 +3,12 @@
 Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
 or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
 
+## 0.12.0
+Players affected: only once a mod uses it: a mod that can't run beside another mod's file of the same name says so
+before it builds or installs anything.
+- An `ifAbsent` item's `needed` (#70, DESIGN #25): with another mod's copy there, an install refuses (exit 5,
+  `cantRunBeside`) before any build, and status lists a problem; `without` says what to do.
+
 ## 0.11.0
 Players affected: yes, from a mod's next release that uses it: when another mod already has a file of the same name in
 the game's folder, the window says so and what the player goes without; the rest of the mod installs as before.

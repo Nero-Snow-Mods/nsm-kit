@@ -152,13 +152,37 @@ class Game:
         except OSError:
             return False
 
+    def other_copies(self, unit, record, handed=None):
+        """The unit's ifAbsent files another mod's copy of is in the game: one no record of ours lists, or ours changed
+        since by another mod (handed: verify's handedOver, read here when not given); never a copy of this mod's own."""
+        rels = [rel for rel in unit.files(None) if unit.if_absent(rel)]
+        if not rels:
+            return []
+        mine = {f["path"] for f in record["files"]} if record else set()
+        if handed is None:
+            handed = self.verify(record)["handedOver"] if record else []
+        return sorted(set(handed) | {rel for rel in rels if rel not in mine and self.at(rel).exists()
+                                     and not self.own_copy(unit, rel)})
+
+    def cant_run_beside(self, unit, left):
+        """[{unit, files, message}] for files of `left` the mod can't run without (their item's `needed`, #70)."""
+        rels = [rel for rel in left if (unit.if_absent(rel) or {}).get("needed")]
+        if not rels:
+            return []
+        game, name = self.product.target_game["name"], self.product.name
+        more = " ".join(dict.fromkeys(t for r in rels if (t := unit.if_absent(r).get("without"))))
+        return [{"unit": unit.id, "files": rels, "message": f"{', '.join(rels)} in {game}'s folder is another mod's, and "
+                 f"{name} can't run beside it." + (f" {more}" if more else "")}]
+
     def going_without(self, unit, left):
         """[{unit, files, without, message}] for files left alone as another mod's (`left`) whose item says what the
-        player goes without then (#68): told, never a problem, since the rest of the mod works."""
+        player goes without then (#68): told, never a problem, since the rest of the mod works (a `needed` one is
+        cant_run_beside's)."""
         by = {}
         for rel in left:
-            if text := (unit.if_absent(rel) or {}).get("without"):
-                by.setdefault(text, []).append(rel)
+            item = unit.if_absent(rel) or {}
+            if item.get("without") and not item.get("needed"):
+                by.setdefault(item["without"], []).append(rel)
         game, name = self.product.target_game["name"], self.product.name
         return [{"unit": unit.id, "files": rels, "without": text,
                  "message": f"{', '.join(rels)} in {game}'s folder is another mod's, so {name} leaves it alone. {text}"}
