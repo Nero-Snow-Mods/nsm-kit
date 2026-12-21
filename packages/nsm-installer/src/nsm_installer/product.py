@@ -120,7 +120,7 @@ def rule_errors(doc):
                 if "{" in spec.get(key, "").replace("{unit}", ""):
                     out.append(f"{u.get('id')}: {spec[key]}: the only placeholder is {{unit}}")
         for spec in u.get("files", []):
-            for key in ("without", "ours"):
+            for key in ("without", "ours", "needed"):
                 if spec.get(key) and not spec.get("ifAbsent"):
                     out.append(f"{u.get('id')}: {spec.get('from')}: {key} is only for an ifAbsent item (#68)")
     mine = [f.rstrip("/").lower() for f in doc.get("ownFolders", []) + doc.get("playerData", [])]
