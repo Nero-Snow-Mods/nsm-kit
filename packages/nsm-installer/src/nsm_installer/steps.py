@@ -15,7 +15,8 @@ product's files it read (sha256, with size and time to skip rehashing), the game
 game is too big to hash, and a patch changes both), the build files it read and the folders it listed, and the build
 files it wrote. A step is stale when it is new, did not finish, a file it read changed or is gone, a file its `reads`
 patterns match now wasn't there, or a file it wrote is missing; then so is every later step that reads, lists or
-writes a file it writes (REmix DESIGN #70). A changed list of steps keeps the steps still in it, matched by their
+writes a file it writes (REmix DESIGN #70). A product file edited while the step ran is stamped as EDITED, so the next
+build runs the step again on it (#72). A changed list of steps keeps the steps still in it, matched by their
 command lines (REmix #437): a step no longer there has its files deleted, and a step that read those is stale. Only
 the stale steps run, in order, each after its own old files are deleted (a file another step writes too is kept, and
 taken off a hard link into the game first, REmix #194; a rerun that reads such a file and leaves it as it is, already
@@ -54,6 +55,7 @@ from nsm_installer.game import Lock
 from nsm_installer.product import step_name
 
 STAMP = 1               # the stamp format: an older or newer one means a full build
+EDITED = "edited while the step ran"     # in place of a product file's hash (#72): no file's, so the step is stale
 DEFAULT_SECONDS = 60    # a step's expected time when nothing says (the meter's weight only)
 TAIL = 15               # lines of a failed step's output in its error
 ROOTS = ("build", "target", "source", "product")    # build first: a dev checkout's build may sit in its product folder
@@ -218,7 +220,7 @@ def _stamp_file(root, rel, kind, old):
     key = [st.st_size, st.st_mtime_ns]
     if kind != "product":
         return key
-    if old and old[1:] == key:
+    if old and old[1:] == key and old[0] != EDITED:
         return old
     return [F.sha256(Path(root) / rel), *key]
 
@@ -237,10 +239,12 @@ def listing(ctx, rel):
         return None
 
 
-def make_record(ctx, step, wrote, reported, listed, seconds, old=None, own=()):
+def make_record(ctx, step, wrote, reported, listed, seconds, old=None, own=(), began=None, made=()):
     """A stamp's entry for a step that finished. own: every build file the unit's steps write; a file it read or a
     folder it listed in the build that is none of the unit's (foreign) is kept with its size and time, or its names, so
-    the step reruns when another unit's build changes it, makes it or takes it away (#50, REmix #2544)."""
+    the step reruns when another unit's build changes it, makes it or takes it away (#50, REmix #2544).
+    began: when the step started (time.time_ns): a product file changed since is stamped EDITED, as nothing says which
+    of the two the step read (#72), unless a step of this build wrote it itself (made: paths in the product's folder)."""
     own = set(own) | set(wrote)
     reads = {"product": {}, "target": {}, "source": {}, "build": {}}
     build_reads, lists = set(), set()
@@ -254,6 +258,8 @@ def make_record(ctx, step, wrote, reported, listed, seconds, old=None, own=()):
     with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
         stamped = pool.map(lambda k: _stamp_file(ctx.roots[k[0]], k[1], k[0], old_reads.get(k[0], {}).get(k[1])), files)
         for (root, rel), e in zip(files, stamped):
+            if e and root == "product" and began is not None and e[2] >= began and rel not in made:
+                e = [EDITED, *e[1:]]
             if e or root == "build":        # another unit's file it looked for and didn't find: null, new when it comes
                 reads[root][rel] = e
     for p in listed:
@@ -761,6 +767,7 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None, only=Non
         env["NSM_PARTS"] = ",".join(unit.chosen)
     if unit.test:
         env["NSM_TEST"] = "1"        # a dev pack shipped in a test package (#22): its steps build its dev-only rows too
+    made = set()        # the product's files the steps wrote themselves (a cache, a generated file): no edits (#72)
     procs, last, beside = {}, {}, {}    # the running processes; each rerun step's last record (its hashes are reused);
     #                                     the steps each step ran beside in its last run
 
@@ -777,8 +784,8 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None, only=Non
         log(f"{unit.id}: step {i + 1}/{len(steps)}: {name}")
         if meter:
             meter.step(unit.id, i + 1, "start")
-        tail, reported, listed = [], [], []
-        t0 = time.monotonic()
+        tail, reported, listed, own_writes = [], [], [], []
+        t0, began = time.monotonic(), time.time_ns()
         try:
             proc = subprocess.Popen(args, cwd=ctx.product.root, env=env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
@@ -800,6 +807,7 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None, only=Non
                         continue
                     reported += [p for p in mark.get("read", []) if isinstance(p, str)]
                     listed += [p for p in mark.get("listed", []) if isinstance(p, str)]
+                    own_writes += [p for p in mark.get("wrote", []) if isinstance(p, str)]
                     if meter and ("items" in mark or "tick" in mark):
                         meter.items(unit.id, i + 1, mark)
             with lock:
@@ -844,7 +852,9 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None, only=Non
                                         + "\n  ".join(tail), unit=unit.id, step=i + 1, output=tail)
         with lock:
             own = {w for r in recs for w in r.get("writes", [])}
-        rec = make_record(ctx, step, wrote, reported, listed, seconds, last.get(i), own)
+            made.update(c[1] for p in own_writes if (c := ctx.classify(p)) and c[0] == "product")
+            ours = set(made)
+        rec = make_record(ctx, step, wrote, reported, listed, seconds, last.get(i), own, began, ours)
         with lock:
             recs[i] = rec
             save()

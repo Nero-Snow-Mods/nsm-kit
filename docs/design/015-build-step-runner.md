@@ -23,7 +23,8 @@ and `listed`) go to the meter and the stamp, the rest to the log.
 - **Stale** (REmix DESIGN #70, #437): new, didn't finish, a read changed or gone, a file new to a `reads` pattern, a
   write missing; spread to every later step reading, listing or writing a stale step's files; a step whose set of
   files changed reruns every later step. A full build (not built, another stamp format, `--full`) empties the unit's
-  built folders. A built unit with no stamp is a hand build, used as it is.
+  built folders. A built unit with no stamp is a hand build, used as it is. A product file edited while a step reading
+  it ran leaves that step stale (#72): its hash is taken when the step ends, and nothing says which of the two it read.
 - **One step at a time.** Side by side (REmix #193) is issue #13.
 - **Failed or cancelled:** the stamp says the step didn't finish, the game is untouched, the next build goes on from
   there, and `install` refuses a unit whose last build didn't finish, `--no-build` or not (REmix #192). A cancel kills

@@ -8,8 +8,8 @@ would (its folder first on sys.path, as __main__); a Python audit hook sees ever
 copies, renames), and a path only checked (os.stat, os.path.exists / isfile / getsize / getmtime) counts as read too,
 there or not, as does a folder listed (glob, iterdir, os.listdir). When it ends, however it ends, one @@nsm line
 (protocol.py) gives the runner the absolute paths of the files it read, the modules it imported (an import from a
-cached .pyc opens no .py) and the folders it listed; the standard library, site-packages and nsm_installer itself are
-left out. The runner sorts them into the product's files (hashed), the build's (dependencies between steps) and the
+cached .pyc opens no .py), the folders it listed and the files it wrote (#72); the standard
+library, site-packages and nsm_installer itself are left out. The runner sorts them into the product's files (hashed), the build's (dependencies between steps) and the
 games' (size and time), and ignores the rest. A step's worker process run under this tracer too reports its own reads
 on the same stdout."""
 import os
@@ -19,7 +19,7 @@ import sys
 from nsm_installer import layout, protocol
 
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
-reads, listed = set(), set()
+reads, listed, written = set(), set(), set()
 _isdir = os.path.isdir      # the real one, before main() wraps it
 
 
@@ -45,8 +45,7 @@ def _hook(event, args):
         if p is not None:
             mode, flags = args[1], args[2]
             wrote = any(c in mode for c in "wax+") if isinstance(mode, str) else bool((flags or 0) & WRITE_FLAGS)
-            if not wrote:
-                reads.add(p)
+            (written if wrote else reads).add(p)
     elif event in ("os.listdir", "os.scandir"):
         p = _path(args[0] if args and args[0] is not None else ".")
         if p is not None:
@@ -54,6 +53,11 @@ def _hook(event, args):
     elif event in ("shutil.copyfile", "shutil.copytree"):
         if src := _path(args[0]):
             reads.add(src)
+        if event == "shutil.copyfile" and (dest := _path(args[1])):
+            written.add(dest)
+    elif event == "os.rename":          # os.replace too: a file written under a temp name first
+        if dest := _path(args[1]):
+            written.add(dest)
 
 
 def _probing(fn):
@@ -92,7 +96,10 @@ def report():
     libs.add(os.path.dirname(os.path.abspath(__file__)))           # nsm_installer: the installer's, not the step's
     mods = {_path(getattr(m, "__file__", None)) for m in list(sys.modules.values())}
     got = sorted(p for p in reads | mods if p and _ours(p, root, libs, python) and "__pycache__" not in p)
-    protocol.say({"read": got, "listed": sorted(p for p in listed if _ours(p, root, libs, python))}, always=True)
+    # what it wrote in the product's folder (a cache, a generated file): not an edit made during the build (#72)
+    wrote = sorted(p for p in written if root and _ours(p, root, libs, python) and not _outside(p, {root}))
+    protocol.say({"read": got, "listed": sorted(p for p in listed if _ours(p, root, libs, python)),
+                  **({"wrote": wrote} if wrote else {})}, always=True)
 
 
 def main():

@@ -116,6 +116,51 @@ def b(world, monkeypatch):
     return Builds(world, monkeypatch)
 
 
+MID_EDIT_STEP = """import json, os, sys, time
+from pathlib import Path
+d = Path(sys.argv[1]) / "natives/stm/_Demo/p1"
+d.mkdir(parents=True, exist_ok=True)
+got = Path("sheets/x.json").read_text(encoding="utf-8")
+tmp = Path("sheets/made.tmp")                  # a file of its own in the product's folder, written and read
+tmp.write_text("{}", encoding="utf-8")
+os.replace(tmp, "sheets/made.json")
+json.loads(Path("sheets/made.json").read_text(encoding="utf-8"))
+flag = Path(sys.argv[2])
+if flag.exists():                              # the test edits the sheet now, after it was read
+    flag.unlink()
+    while not flag.with_suffix(".go").exists():
+        time.sleep(0.02)
+(d / "edit.user.2").write_text(got, encoding="utf-8")
+"""
+
+
+def test_a_file_edited_while_its_step_runs_is_stale(b):
+    """#72: a sheet edited after a step read it, while the step still runs, leaves the step stale; a file the step wrote
+    in the product's folder itself doesn't; the next build runs it on the edit and is current."""
+    flag = b.w.tmp / "wait"
+    write(b.w.mod, {"fake/mid_edit_step.py": MID_EDIT_STEP})
+    b.set_steps([{"run": ["{python}", "fake/mid_edit_step.py", "{build}", str(flag)], "trace": True}])
+    flag.write_text("", encoding="utf-8")
+
+    def edit():
+        end = time.monotonic() + 30
+        while flag.exists() and time.monotonic() < end:
+            time.sleep(0.02)
+        time.sleep(0.05)
+        b.sheet("x", '{"v": 2}')
+        flag.with_suffix(".go").write_text("", encoding="utf-8")
+    t = threading.Thread(target=edit)
+    t.start()
+    b.build()
+    t.join()
+    made = b.d / "edit.user.2"
+    assert made.read_text(encoding="utf-8") == "{}", "it read the sheet before the edit"
+    st = b.state()
+    assert st["current"] is False and "x.json changed" in st["why"] and "made.json" not in st["why"], st
+    b.build()
+    assert made.read_text(encoding="utf-8") == '{"v": 2}' and b.state()["current"], b.state()
+
+
 ENV_STEP = """import os, sys
 from pathlib import Path
 d = Path(sys.argv[1]) / "natives/stm/_Demo/p1"

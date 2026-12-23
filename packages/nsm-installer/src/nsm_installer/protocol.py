@@ -9,6 +9,7 @@ A line is "@@nsm " and one JSON object, alone on its line, flushed:
     @@nsm {"tick": 1, "what": "textures"}          # one more done
     @@nsm {"read": ["C:/.../ui2121.gui.12"]}       # files the step read (absolute, or relative to its folder)
     @@nsm {"listed": ["C:/.../natives/x64/ui"]}    # folders it listed (a step that globs one depends on its files)
+    @@nsm {"wrote": ["C:/.../app/cache/a.json"]}   # files it wrote in the product's own folder (#72)
 
 A Python step uses this module (items, tick, read); outside a build (NSM_PROGRESS unset) items and tick print nothing,
 so a hand run's output stays as it was. Unknown keys are ignored, so a newer step runs under an older installer."""
