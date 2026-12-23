@@ -47,6 +47,9 @@ gone, a file its `reads` patterns match is new, or a file it wrote is missing fr
 that reads, lists or writes a file a stale step writes. What a step wrote is what changed in the build folder while it
 ran, so nothing has to declare it.
 
+A file in the product's folder that was edited while a step reading it ran is stamped as edited, whichever of the two
+the step read, so the next build runs that step again (#72); a file a step of the build wrote there itself is not.
+
 ### Side by side
 
 With `"build": {"jobs": n}` in the product file (#13; at most the PC's processors), up to n of a unit's steps run at
@@ -76,6 +79,7 @@ other line is the step's log. Unknown keys are ignored.
 | `@@nsm {"tick": 1, "what": "textures"}` | One more done (or `"tick": n`). |
 | `@@nsm {"read": ["C:/Games/DMC5/re_chunk_000.pak"]}` | Files it read beyond its `reads` (absolute, or relative to its working folder): they are stamped too. |
 | `@@nsm {"listed": ["C:/.../build/natives/x64/ui"]}` | Folders it listed: a step that globs a folder depends on what other steps write there. |
+| `@@nsm {"wrote": ["cache/rows.json"]}` | Files it wrote in the product's own folder (a cache, a generated file) and reads as well: changed by the step, so not an edit made during the build. `trace` reports them. |
 
 Print `items` and `tick` only when `NSM_PROGRESS` is set, so a hand run's output stays clean. A step that prints no
 items moves the bar by its time against its expected time.

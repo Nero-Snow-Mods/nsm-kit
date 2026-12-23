@@ -3,6 +3,12 @@
 Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
 or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
 
+## 0.12.1
+Players affected: no; a mod's developers: a file edited while a build runs is no longer taken as built.
+- A product file changed while a step that reads it ran is stamped as edited, so the next build runs the step again
+  (#72, REmix #2478). A file the build's own steps write in the product's folder isn't an edit: the Python tracer
+  reports those (`@@nsm {"wrote": [...]}`); a step in another language that writes and reads one prints the line itself.
+
 ## 0.12.0
 Players affected: only once a mod uses it: a mod that can't run beside another mod's file of the same name says so
 before it builds or installs anything.
