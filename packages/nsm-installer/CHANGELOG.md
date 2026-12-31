@@ -9,6 +9,8 @@ Players affected: only once a mod uses it: a first install of several packs buil
   steps at once over all of them. A step waits for the steps of other units it uses the files of; `--record-times`
   records those waits for a first build (`across`): record after a build of every unit.
 - With `jobs` over 1, the step that starts the longest chain of waiting steps goes first (#78).
+- `nsm-package`: a `package.add` or `package.check` entry can name `packs`: it goes in (or runs) only when one of them
+  is in the package. A check with packs is `{"run": [...], "packs": [...]}`.
 - A step that looked for a file, or listed a folder, that a later step of its own unit made is no longer called stale
   after the unit's first build (a unit whose files aren't under its `packFiles`, as one packed into a `.pak`).
 - A step that ended before an earlier step it uses the files of had started (measured waits recorded from a build in the

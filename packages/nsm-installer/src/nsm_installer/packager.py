@@ -87,6 +87,21 @@ def dev_packs(product, test_packs=()):
     return sorted(p.id for p in product.packs.values() if not p.released and p.id not in test_packs)
 
 
+def wanted(entry, dev):
+    """Whether an `add` or `check` entry goes with this package: it names no `packs`, or one of them is in."""
+    packs = entry.get("packs") if isinstance(entry, dict) else None
+    return packs is None or any(p not in dev for p in packs)
+
+
+def for_packs(product, pkg, dev):
+    """The settings without the `add` and `check` entries of left-out packs."""
+    for key in ("add", "check"):
+        if bad := sorted({p for e in pkg[key] if isinstance(e, dict) for p in e.get("packs", [])} - set(product.packs)):
+            stop(f"package.{key} names no pack of the product: {', '.join(bad)}")
+    return {**pkg, "add": [a for a in pkg["add"] if wanted(a, dev)],
+            "check": [c["run"] if isinstance(c, dict) else c for c in pkg["check"] if wanted(c, dev)]}
+
+
 def in_house(rel, pkg):
     """A path that never ships, whatever `files` says (REmix DESIGN #180): `inHouse`, and the private words file."""
     return any(F.matches(p, rel) for p in pkg["inHouse"]) or rel == pkg["privateWords"]
@@ -632,6 +647,7 @@ def package(product_file, dist=None, cache=None, test_packs=(), installer=None, 
     installer = installer or line
     if installer is None:
         stop("no nsm-installer to ship: pin it in package.installer's file, or give --installer")
+    pkg = for_packs(product, pkg, dev_packs(product, test_packs))
     run_checks(product, pkg)
     private = strip.Private.load(root / pkg["privateWords"] if pkg["privateWords"] else None)
     files, dev, held = select(product, pkg, test_packs)

@@ -413,13 +413,41 @@
     "check": {
      "type": "array",
      "items": {
-      "type": "array",
-      "minItems": 1,
-      "items": {
-       "type": "string"
-      }
+      "anyOf": [
+       {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+         "type": "string"
+        }
+       },
+       {
+        "type": "object",
+        "required": [
+         "run",
+         "packs"
+        ],
+        "additionalProperties": false,
+        "properties": {
+         "run": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+           "type": "string"
+          }
+         },
+         "packs": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "minItems": 1
+         }
+        }
+       }
+      ]
      },
-     "description": "Command lines run before packaging ({python}, {product}): the mod's checks that its tools are the official ones, its helpers built. A non-zero exit stops it."
+     "description": "Command lines run before packaging ({python}, {product}): the mod's checks that its tools are the official ones, its helpers built. A non-zero exit stops it. With packs: run only when one of them is in the package."
     },
     "add": {
      "type": "array",
@@ -453,6 +481,14 @@
         "type": "string",
         "minLength": 1,
         "description": "Its entry in credits (by name)."
+       },
+       "packs": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "minItems": 1,
+        "description": "Only when one of these packs is in the package."
        },
        "note": {
         "type": "string"
