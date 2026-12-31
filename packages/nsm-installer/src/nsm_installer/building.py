@@ -254,7 +254,8 @@ class UnitBuild:
         wrote |= {rel for rel in self.left.get(i, ()) & read
                   if rel in after and rel not in changed and (not near or S.may_write(ctx, step, rel))}
         outside = sorted(rel for rel in changed if not S.may_write(ctx, step, rel)
-                         and not any(S.may_write(u.ctx, u.steps[k], rel) for u, k in near))
+                         and not any(S.may_write(u.ctx, u.steps[k], rel) for u, k in near)
+                         and F.long(b / rel).exists())      # gone again: a file some step made only to use it
         stopped = self.cancelled()
         failed = code != 0 or bool(outside) or stopped
         if self.meter:
@@ -320,7 +321,9 @@ class UnitBuild:
             self.alone.add(i)
             who = ", ".join(str(k + 1) if u is self else f"{u.id} {k + 1}"
                             for u, k in sorted(near, key=lambda x: (x[0] is not self, x[0].id, x[1])))
-            self.rerun([i], f"step {i + 1} failed beside step(s) {who}; running it again on its own")
+            why = str(err).splitlines()
+            self.rerun([i], f"step {i + 1} failed beside step(s) {who}; running it again on its own ("
+                            + (why[-1].strip() if len(why) > 1 else why[0] if why else "no reason given") + ")")
             return None
         with self.lock:
             self.known[i] = self.recs[i]
@@ -335,6 +338,10 @@ class UnitBuild:
                 a, z = min(i, k), max(i, k)
                 if S.depends(self.known[z], self.known[a]):
                     self.rerun([z], f"step {z + 1} uses files of step {a + 1}, which it ran beside; running it again")
+        beside = {k for u, k in near if u is self}
+        for k in sorted(set(self.ran) - beside - self.active):     # one that had ended before this earlier step started
+            if k > i and self.recs[k].get("done") and S.depends(self.known[k], self.known[i]):
+                self.rerun([k], f"step {k + 1} uses files of step {i + 1}, which ran after it; running it again")
         return None
 
     def finish(self):

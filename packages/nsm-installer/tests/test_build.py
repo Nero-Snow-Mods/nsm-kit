@@ -336,7 +336,7 @@ def test_independent_steps_run_side_by_side(b):
     finally:
         del os.environ["FAKE_FAIL_ONCE"]
     t = times()
-    assert len(t["b"]) == 1 and any("step 2 failed beside step(s) 1; running it again on its own" in s for s in said)
+    assert len(t["b"]) == 1 and any("step 2 failed beside step(s) 1; running it again on its own (" in s for s in said)
     assert t["b"][0][0] >= t["a"][0][1], "on its own: after a"
     # c now reads b's file, which its last record didn't: it ran beside b, so it runs again after it
     b.sheet("c", json.dumps([f"{p1}/a/a.user.2", f"{p1}/b/b.user.2"]))
@@ -347,6 +347,29 @@ def test_independent_steps_run_side_by_side(b):
     assert len(t["c"]) == 2 and any("step 3 uses files of step 2, which it ran beside" in s for s in said), said
     assert t["c"][1][0] >= t["b"][0][1] and (b.d / "c/c.user.2").read_text(encoding="utf-8") == "c(a()b())"
     assert b.state()["current"], b.state()
+
+
+def test_a_step_that_ended_before_one_it_needs_runs_again(b):
+    """Measured waits that miss one (recorded from a build in the wrong order) let a step end before an earlier step it
+    uses the files of has started: it runs again after that one, and the records it leaves hold the wait."""
+    w = b.w
+    if (os.cpu_count() or 1) < 2:
+        pytest.skip("one processor: steps run one at a time")
+    p1 = "natives/stm/_Demo/p1"
+    write(w.mod, {"fake/side_step.py": SIDE_STEP, "sheets/a.json": "[]", "sheets/b.json": json.dumps([f"{p1}/a/a.user.2"]),
+                  "sheets/c.json": json.dumps([f"{p1}/b/b.user.2"]),
+                  "measured.json": json.dumps({"p1": {"waits": {"a": [], "b": ["a"], "c": []}}})})
+    b.set_steps([{"name": n, "run": ["{python}", "fake/side_step.py", n, f"{p1}/{n}", t], "trace": True,
+                  "writes": [f"{p1}/{n}/**"]} for n, t in (("a", "1.5"), ("b", "0.1"), ("c", "0.1"))])
+    doc = json.loads((w.mod / "nsm-product.json").read_text(encoding="utf-8"))
+    doc["build"].update(jobs=2, measured="measured.json")
+    w.save(doc)
+    said = []
+    stamp = b.build(log=said.append)
+    assert stamp["ran"] == [3, 1, 2, 3] and any("step 3 uses files of step 2, which ran after it" in s for s in said), said
+    assert (b.d / "c/c.user.2").read_text(encoding="utf-8") == "c(b(a()))"
+    assert b.state()["current"], b.state()
+    assert b.build(full=True)["ran"] == [1, 2, 3], "the records hold the wait"
 
 
 def test_units_side_by_side(b, monkeypatch):
