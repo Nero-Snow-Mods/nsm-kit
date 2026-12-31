@@ -750,8 +750,6 @@ async function moveData() {
 
 $("p-cancel").onclick = () => { $("p-cancel").disabled = true; $("p-line").textContent = t("progress.cancelling"); api().cancel(); };
 
-function totalSteps() { return (prog.counted || []).reduce((sum, n) => sum + ((prog.stepsOf || {})[n] || 0), 0); }
-
 function partTitle(e) {
   const several = e.kind === "build" && prog.building.size > 1;
   $("p-title").textContent = several ? t("progress.buildParts", {title: [...prog.building.values()].join(", ")})
@@ -760,25 +758,20 @@ function partTitle(e) {
 
 function onEvent(e) {
   if (e.fraction != null) { prog.fraction = Math.max(prog.fraction, e.fraction); $("p-bar").style.width = (prog.fraction * 100).toFixed(1) + "%"; }
-  if (e.event === "plan") {
-    // each build part's step count, for "N of M steps done" (REmix #1917)
-    prog.stepsOf = {};
-    for (const p of e.parts || []) if (p.steps) prog.stepsOf[p.n] = p.steps.length;
-    if (prog.part) prog.total = totalSteps();
-  } else if (e.event === "part" && e.state === "start") {
-    // packs built side by side (#82) are all named, their steps counted together
-    if (!prog.building || !prog.building.size || e.kind !== "build") { prog.running = {}; prog.done = new Set(); prog.counted = []; prog.building = new Map(); }
+  if (e.count) prog.count = e.count;
+  if (e.event === "part" && e.state === "start") {
+    // packs built side by side are all named
+    if (!prog.building || !prog.building.size || e.kind !== "build") { prog.running = {}; prog.building = new Map(); }
     if (e.kind === "build") prog.building.set(e.n, e.title);
-    prog.part = e; prog.files = null; prog.counted.push(e.n);
-    prog.total = totalSteps();
+    prog.part = e; prog.files = null;
     partTitle(e);
   } else if (e.event === "part" && e.state === "done" && prog.building && prog.building.delete(e.n)) {
     const [n, title] = [...prog.building.entries()][0] || [];
     if (n) partTitle({kind: "build", n, title, of: e.of});
   } else if (e.event === "step") {
     const key = e.part + ":" + e.n;
-    if (e.state === "start") { prog.running[key] = {what: String(e.what || "").split(" ")[0], items: {}}; if (prog.done) prog.done.delete(key); }
-    else { delete prog.running[key]; if (e.state === "done" && prog.done) prog.done.add(key); }
+    if (e.state === "start") { prog.running[key] = {what: String(e.what || "").split(" ")[0], items: {}}; }
+    else delete prog.running[key];
   } else if (e.event === "items" && prog.running[e.part + ":" + e.step]) {
     prog.running[e.part + ":" + e.step].items = e.items;
   } else if (e.event === "files") {
@@ -786,8 +779,8 @@ function onEvent(e) {
   }
   $("p-line").textContent = `${Math.round(prog.fraction * 100)}% - ${clock(e.left)}`;
   const lines = [];
-  if (prog.part && prog.part.kind === "build" && prog.total)
-    lines.push(`<div>${te("progress.steps", {done: prog.done ? prog.done.size : 0, total: prog.total})}</div>`);
+  if (prog.part && prog.part.kind === "build" && prog.count && prog.count[1])
+    lines.push(`<div>${te("progress.steps", {done: prog.count[0], total: prog.count[1]})}</div>`);
   for (const s of Object.values(prog.running)) {
     const items = Object.entries(s.items || {}).map(([w, [d, n]]) => `${w} ${d}/${n}`).join(", ");
     lines.push(`<div>${te("progress.running", {what: s.what + (items ? " - " + items : "")})}</div>`);

@@ -723,6 +723,27 @@ def test_writes(b):
     assert "belong to no unit" in e.message, "a step's own writes are allowed; the install still refuses a stray file"
 
 
+def test_a_pack_a_later_release_leaves_out(b):
+    """Its files stay in the build, the packs that are left install; a file no stamp explains is refused before any step
+    runs."""
+    w = b.w
+    b.set_steps([step("other", "y") | {"run": step("other", "y")["run"] + ["--to", "natives/stm/_Demo/p2"]}], unit="p2")
+    w.install(["base", "p1", "p2"])
+    w.uninstall(["p2"])
+    kept = w.build / "natives/stm/_Demo/p2/other.user.2"
+    doc = json.loads((w.mod / "nsm-product.json").read_text(encoding="utf-8"))
+    w.edit(packs=[p for p in doc["packs"] if p["id"] != "p2"])
+    write(w.mod, {"sheets/x.json": '{"changed": 1}'})
+    b.ran()
+    w.install(["base", "p1"], sources=[f"p1={w.src1}"])
+    assert b.ran() == ["one", "two"] and kept.is_file()
+
+    write(w.mod, {"sheets/x.json": '{"changed": 2}'})
+    write(w.build, {"natives/stm/_Demo/p2/nobodys.user.2": b"?"})
+    e = expect(CONFLICT, w.install, ["base", "p1"], sources=[f"p1={w.src1}"])
+    assert e.details["files"] == ["natives/stm/_Demo/p2/nobodys.user.2"] and b.ran() == []
+
+
 def test_core_steps_and_status(b):
     """A core built from the target game itself (the DMC5 chassis's select screen): its steps read {target}."""
     w = b.w

@@ -116,6 +116,13 @@ def read_stamp(build, uid):
     return F.read_json(stamp_path(build, uid))
 
 
+def stamped_files(build):
+    """{unit id: the build files its last build's steps wrote}, of every unit with a stamp, also one the product no
+    longer lists."""
+    return {p.stem: {w for r in (F.read_json(p) or {}).get("steps", []) for w in r.get("writes", [])}
+            for p in stamp_path(build, "x").parent.glob("*.json")}
+
+
 def writable(folder):
     """Make folder and write a file in it; InstallError(FAILED) when that fails (a drive root that takes no new
     folders, a read-only drive). Nothing else is written."""

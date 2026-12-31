@@ -14,8 +14,11 @@ after the steps it names in `after`, at most `jobs` at once); a step takes its e
 less than a tenth of it), then each install its files. None until enough has finished to set the pace (MIN_SEEN of the
 expected work, or one step expected to take MIN_STEP seconds).
 
+Steps done: counted over every unit's build at once. The total is set by plan() and stays; a step that runs again counts
+once, and a step the build adds later isn't counted, so the count never goes down.
+
 Every event has "event" (plan, part, step, items, files, done), "fraction" (0-1), "elapsed" and "left" (seconds; left
-None while too early to tell), plus its own fields:
+None while too early to tell), "count" ([steps done, all steps] of the whole run), plus its own fields:
     plan   parts: [{n, kind (build|install), unit, title, steps?: [{n, what, expect, after}], total?, files?}]
     part   n, of, kind, unit, title, state (start|done)
     step   part, n, of, what, state (start|done|failed), seconds (done or failed); n and of count the unit's whole list
@@ -50,6 +53,8 @@ class Meter:
         self.parts = []
         self.started = clock()
         self.shown = 0.0            # the fraction last shown: never goes back
+        self.planned = set()        # (unit, step number) of every step planned at the start
+        self.finished = set()       # those that have finished at least once
 
     # -- what is planned
     @_locked
@@ -66,6 +71,8 @@ class Meter:
             else:
                 part["done"] = 0
             self.parts.append(part)
+        self.planned = {(p["unit"], s["n"]) for p in self.parts if p["kind"] == "build" for s in p["steps"]}
+        self.finished = set()
         self._emit("plan", parts=[self._public(p) for p in self.parts])
 
     @staticmethod
@@ -101,6 +108,8 @@ class Meter:
         if p is None:
             return
         p["state"] = state
+        if kind == "build" and state == "done":      # with any planned step it turned out not to need
+            self.finished |= {k for k in self.planned if k[0] == unit}
         self._emit("part", n=p["n"], of=len(self.parts), kind=kind, unit=unit, title=p["title"], state=state)
 
     @_locked
@@ -114,6 +123,7 @@ class Meter:
             s["items"] = {}
         elif state == "done":
             s["took"] = self.clock() - s.get("t0", self.clock())
+            self.finished |= self.planned & {(unit, n)}
         extra = {} if seconds is None else {"seconds": round(seconds, 1)}
         self._emit("step", part=p["n"], n=n, of=p.get("total") or len(p["steps"]), what=s["what"], state=state,
                    **extra)
@@ -240,7 +250,7 @@ class Meter:
         fraction = self.shown = max(self.shown, done / total if total else 0.0)
         left = self.left()
         self.listener({"event": event, **fields, "fraction": round(fraction, 4), "elapsed": round(elapsed, 1),
-                       "left": None if left is None else round(left)})
+                       "left": None if left is None else round(left), "count": [len(self.finished), len(self.planned)]})
 
     @staticmethod
     def _public(p):
