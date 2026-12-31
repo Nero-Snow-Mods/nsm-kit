@@ -3,6 +3,21 @@
 Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
 or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
 
+## 0.14.0
+Players affected: yes, all: a first install started by a double-click is much faster, and its progress never goes back.
+- The programs a mod's build steps start (a converter's own readers, encoders) run at full speed. Windows 11 holds back
+  a program with no window that was started from Explorer, and only the installer's own processes asked out of it: a
+  build could take three times as long from the window as from a command line (#84, DESIGN #27).
+- Those programs get no console instead of a hidden one when the installer has none itself: many small ones start up to
+  ten times sooner. A program that itself starts console programs needs `creationflags=subprocess.CREATE_NO_WINDOW`, or
+  theirs are seen; flags a step gives are kept.
+- "N of M steps done" counts the whole install: M is fixed from the start, N never goes down (#84). Every progress event
+  carries it as `"count": [done, total]`.
+- A step that names its items only late no longer jumps ahead: its share follows its time as well.
+- A pack that a later release leaves out no longer makes every install stop after the whole build: the files its last
+  build left are told apart by its stamp and stay until "Delete build data". A build folder with files nothing explains
+  is refused before the first step runs, not after the last.
+
 ## 0.13.0
 Players affected: only once a mod uses it: a first install of several packs builds them side by side, much sooner done.
 - `"build": {"together": true}` (#82, DESIGN #26): the units of one build or install are built side by side, `jobs`

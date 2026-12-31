@@ -95,15 +95,19 @@ def full_speed(handle=None):
 def programs_we_start():
     """Every program this process starts runs at full speed too (full_speed), also one that isn't ours and can't ask
     for it. With no console of our own (the window, or a step it runs) it gets none either: a program that wants one
-    would open a visible one for a moment (REmix #428)."""
+    would open a visible one for a moment (REmix #428). None at all (DETACHED_PROCESS), not a hidden one
+    (CREATE_NO_WINDOW): Windows starts a conhost.exe for each hidden one, in efficiency mode, and 20 small programs at
+    once took 11 ms a start instead of 1.2. A program that itself starts console programs needs the hidden one, or
+    theirs are seen: who starts it says so in its creationflags, which are kept."""
     if os.name != "nt":
         return
     import subprocess
-    flags = 0 if ctypes.windll.kernel32.GetConsoleWindow() else subprocess.CREATE_NO_WINDOW
+    consoles = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_CONSOLE | subprocess.DETACHED_PROCESS
+    ours = 0 if ctypes.windll.kernel32.GetConsoleWindow() else subprocess.DETACHED_PROCESS
     init = subprocess.Popen.__init__
 
     def popen(self, *a, creationflags=0, **k):
-        init(self, *a, creationflags=creationflags | flags, **k)
+        init(self, *a, creationflags=creationflags if creationflags & consoles else creationflags | ours, **k)
         full_speed(self._handle)
     subprocess.Popen.__init__ = popen
 
