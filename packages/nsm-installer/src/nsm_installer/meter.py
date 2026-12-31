@@ -5,8 +5,9 @@ change to a listener as an event dict, which the command line streams as JSON li
 
 Weights: a build's steps by their expected seconds (steps.expected: this PC's last time for the step, else the
 product's measured time, else the step's own `seconds`, else a default), an install of files by their count. A running
-step's share is its items done (@@nsm markers, protocol.py) or, for a step that reports none, its time so far against
-its expected time, held below 90%. The fraction shown never goes back (a step rerun, a file count learned late).
+step's share is its items done (@@nsm markers, protocol.py), at most twice its time so far against its expected time (a
+step names its later items only when it gets to them: all done so far isn't all), or, for a step that reports none, that
+time alone, held below 90%. The fraction shown never goes back (a step rerun, a file count learned late).
 
 Time left: the rest of the run played out, the parts one after another, a build's steps as the runner runs them (each
 after the steps it names in `after`, at most `jobs` at once); a step takes its expected seconds scaled by this PC's pace
@@ -171,9 +172,8 @@ class Meter:
             return 0.0
         done = sum(d for d, _ in s["items"].values())
         total = sum(t for _, t in s["items"].values())
-        if total:
-            return min(done / total, 0.99)
-        return min((now - s.get("t0", now)) / s["expect"], 0.9)
+        by_time = (now - s.get("t0", now)) / s["expect"]
+        return min(done / total, 2 * by_time, 0.99) if total else min(by_time, 0.9)
 
     def work(self):
         """(work done, all work), in expected seconds."""
