@@ -8,7 +8,7 @@ import shutil
 from conftest import P1_FILES, expect, snapshot, tree, write
 from test_build import b  # noqa: F401 (the fixture)
 from test_cli import run
-from nsm_installer import engine, games, steps
+from nsm_installer import building, engine, games, steps
 from nsm_installer.errors import BUSY, CONFLICT, NO_SPACE, OK, USAGE
 from nsm_installer.game import Lock
 
@@ -79,12 +79,12 @@ def test_the_build_lock(b, monkeypatch):
     by a live process, and take over one whose process is gone."""
     w = b.w
     seen = []
-    real = steps.build
+    real = building.build_units
 
-    def watching(ctx, *a, **kw):
-        seen.append((ctx.build.parent / steps.BUILD_LOCK).is_file())
-        return real(ctx, *a, **kw)
-    monkeypatch.setattr(steps, "build", watching)
+    def watching(ctxs, *a, **kw):
+        seen.append((ctxs[0].build.parent / steps.BUILD_LOCK).is_file())
+        return real(ctxs, *a, **kw)
+    monkeypatch.setattr(building, "build_units", watching)
     w.install(["base", "p1"])
     assert seen == [True] and not (w.build.parent / steps.BUILD_LOCK).exists(), "held while building, then gone"
     engine.build(w.product, ["p1"], game_dir=w.game, build=w.build, sources=[f"p1={w.src1}"], full=True)

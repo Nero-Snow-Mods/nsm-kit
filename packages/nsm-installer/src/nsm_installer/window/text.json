@@ -110,6 +110,7 @@
  "progress.moving": "Moving the build data",
  "progress.clearingCache": "Clearing the build cache",
  "progress.buildPart": "Building {title} (part {n} of {of})",
+ "progress.buildParts": "Building {title}",
  "progress.installPart": "Installing {title} (part {n} of {of})",
  "progress.steps": "{done} of {total} steps done",
  "progress.running": "Running: {what}",

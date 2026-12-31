@@ -28,8 +28,7 @@ A unit whose files are in the build with no stamp was built by hand and is used 
 
 A failed step stops the build (exit 1, its output's last lines in the message) and a cancel kills the running step
 and its child processes (exit 7); either way the stamp says that step did not finish, the next build goes on from
-there, and the engine never installs a unit whose last build didn't finish (REmix #192). Steps run one at a time:
-side by side (REmix #193) needs each step's writes known while others run, and is issue #13.
+there, and the engine never installs a unit whose last build didn't finish (REmix #192). Running them is building.py's.
 
 The build folder (REmix DESIGN #126): %LOCALAPPDATA%/<dataFolder>/build when the target game is on that drive or a
 build is already there, else <the game's drive>:/<dataFolder>/build, so an install can hard link the built files
@@ -38,19 +37,18 @@ build is already there, else <the game's drive>:/<dataFolder>/build, so an insta
 import contextlib
 import json
 import os
-import queue
 import re
 import shutil
 import subprocess
 import sys
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 
-from nsm_installer import __version__, games, protocol
+from nsm_installer import games
 from nsm_installer import files as F
-from nsm_installer.errors import CANCELLED, FAILED, MISSING, USAGE, InstallError
+from nsm_installer.errors import FAILED, USAGE, InstallError
 from nsm_installer.game import Lock
 from nsm_installer.product import step_name
 
@@ -275,6 +273,23 @@ def make_record(ctx, step, wrote, reported, listed, seconds, old=None, own=(), b
     return rec
 
 
+def drop_own(ctx, recs):
+    """Take out of a finished build's records, as another unit's, what this unit's own steps made: on a first build a
+    step may look for a file, or list a folder, that a later step of its unit makes, and nothing said yet whose it is.
+    Kept, it called the step stale on the next look. A folder is the unit's when all in it is."""
+    own = {w for r in recs for w in r.get("writes", [])}
+    held = own | folders(own)
+    for r in recs:
+        for key, mine in (("reads", lambda rel: rel in held),
+                          ("listings", lambda rel: all(f"{rel}/{n}" in held for n in listing(ctx, rel) or ["?"]))):
+            at = r.get("reads", {}) if key == "reads" else r
+            name = "build" if key == "reads" else "buildListings"
+            if name in at:
+                at[name] = {rel: was for rel, was in at[name].items() if not mine(rel)}
+                if not at[name]:
+                    del at[name]
+
+
 def changed_reads(ctx, step, rec):
     """Why a finished step's inputs changed ("x changed", "y is gone", "z is new"), or None."""
     moved = []
@@ -344,24 +359,18 @@ def spread(stale, recs):
 
 # ------------------------------------------------------------------ which steps may run side by side (#13)
 
-def _wild(p):
-    return any(c in p for c in "*?")
-
-
 def overlap(a, b):
     """Whether two steps' `writes` patterns may name the same file (when it can't tell: they may)."""
-    for p in a:
-        for q in b:
-            if not _wild(p) and not _wild(q):
-                hit = p.lower() == q.lower()
-            elif not _wild(p) or not _wild(q):
-                hit = F.matches(q, p) if not _wild(p) else F.matches(p, q)
-            else:
-                x, y = F.literal_prefix(p).lower(), F.literal_prefix(q).lower()
-                hit = not x or not y or x == y or x.startswith(y + "/") or y.startswith(x + "/")
-            if hit:
-                return True
-    return False
+    return _overlap(tuple(a), tuple(b))
+
+
+@lru_cache(maxsize=4096)
+def _overlap(a, b):
+    if any(map(F.any_of(b), (p for p in a if not F.wild(p)))) or any(map(F.any_of(a), (q for q in b if not F.wild(q)))):
+        return True
+    tops = [[F.literal_prefix(p).lower() for p in side if F.wild(p)] for side in (a, b)]
+    return any(not x or not y or x == y or x.startswith(y + "/") or y.startswith(x + "/")
+               for x in tops[0] for y in tops[1])
 
 
 def depends(later, earlier):
@@ -558,6 +567,7 @@ def meter_part(ctx, st=None, only=None, as_built=False):
         todo = [i + 1 for i in chosen(ctx, [n - 1 for n in todo], only, known, needed)]
     w = waits(ctx.unit.steps, known, ctx.product.measured(ctx.unit.id).get("waits"))
     return {"kind": "build", "unit": ctx.unit.id, "title": ctx.unit.title, "jobs": jobs(ctx),
+            "together": ctx.product.build_together and only is None,
             "total": len(ctx.unit.steps),
             "steps": [{"n": n, "what": step_name(ctx.unit.steps[n - 1]), "expect": expect[n - 1],
                        "after": sorted(k + 1 for k in w[n - 1])} for n in todo]}
@@ -620,7 +630,7 @@ def detach(path):
 
 def may_write(ctx, step, rel):
     if step.get("writes"):
-        return any(F.matches(p, rel) for p in step["writes"])
+        return F.any_of(tuple(step["writes"]))(rel)
     return ctx.unit.owns_built(rel)
 
 
@@ -685,333 +695,28 @@ def build(ctx, log=lambda s: None, full=False, meter=None, cancel=None, only=Non
     measured waits), the rest left not done; full=True builds every step. Raises InstallError(FAILED) naming the step that failed, or InstallError(CANCELLED) once cancel (a
     threading.Event) is set; the stamp then says that step did not finish. meter: a Meter whose plan has this unit's
     build part."""
-    say = _safe_log(log)
-    said = threading.Lock()
+    from nsm_installer import building      # it uses this module
+    return building.build_units([ctx], log, full, meter, cancel, {ctx.unit.id: only} if only is not None else None,
+                                as_built)[ctx.unit.id]
 
-    def log(s):         # from the steps' threads too
-        with said:
-            say(s)
-    unit, steps, b = ctx.unit, ctx.unit.steps, ctx.build
-    if not steps:
-        raise InstallError(USAGE, f"{unit.title} ({unit.id}) has no build steps")
-    if missing := ctx.missing():
-        raise InstallError(MISSING, f"building {unit.title} needs {', '.join(missing)} game, which wasn't found. Nothing "
-                                    "was built.", unit=unit.id)
-    sp = stamp_path(b, unit.id)
-    old = read_stamp(b, unit.id) if is_built(b, unit) else None
-    lock = threading.RLock()    # the steps run in threads, up to n_jobs at once (#13): guards the stamp, the records,
-    #                             what is running
-    known = known_records(ctx, read_stamp(b, unit.id))     # each step's last finished record: what it waits for
-    measured_waits, n_jobs = ctx.product.measured(unit.id).get("waits"), jobs(ctx)
 
-    seen = {}
-
-    def wait_for():
-        with lock:
-            return waits(steps, known, measured_waits, seen)
-    p = {"full": "a full build was asked for", "stale": {}} if full else plan(ctx, old)
-    writable(b)
-    if p["full"]:
-        for rel in {w for r in (read_stamp(b, unit.id) or {}).get("steps", []) for w in r.get("writes", [])}:
-            remove(b, rel)
-        for part in unit.built_parts(b):        # a fresh copy: nothing left over from an older build
-            if part.is_dir():
-                shutil.rmtree(F.long(part))
-            elif part.exists():
-                part.unlink()
-        recs = [{"name": step_name(s), "run": s["run"], "done": False} for s in steps]
-        todo = list(range(len(steps)))
-        if only is not None and not full:       # nothing built to keep: the chosen steps and every step they wait for
-            todo = chosen(ctx, todo, only, {})
-            log(f"{unit.id}: building {len(todo)} of {len(steps)} steps, those chosen and the ones they need "
-                f"({p['full']}; the rest are left for the next build)")
-        else:
-            log(f"{unit.id}: building all {len(steps)} steps ({p['full']})")
-    else:
-        recs = p["recs"]
-        kept = {w for r in recs for w in r.get("writes", [])}
-        for r in p["dropped"]:                  # a step no longer listed: its files go
-            for rel in set(r.get("writes", [])) - kept:
-                remove(b, rel)
-        todo = sorted(p["stale"])
-        if only is not None:
-            todo = chosen(ctx, todo, only, known, absent(ctx, recs) if as_built else None)
-            log(f"{unit.id}: rebuilding {len(todo)} of {len(steps)} steps, those chosen and the stale ones they need "
-                f"({'; '.join(f'step {i + 1} ({step_name(steps[i])}): {p['stale'][i]}' for i in todo) or 'none stale'})")
-        else:
-            log(f"{unit.id}: rebuilding {len(todo)} of {len(steps)} steps ({say_plan(p, steps)})")
-    for r in recs:
-        r.pop("new", None)
-    expect = expected(ctx, old)
-
-    def meter_steps(idx):
-        w = wait_for()
-        meter.set_steps(unit.id, [{"n": k + 1, "what": step_name(steps[k]), "expect": expect[k],
-                                   "after": sorted(a + 1 for a in w[k])} for k in sorted(idx)],
-                        total=len(steps), jobs=n_jobs)
-    if meter:
-        meter_steps(todo)
-    stamp = {"format": STAMP, "writtenBy": f"nsm-installer {__version__}", "product": ctx.product.id,
-             "productVersion": ctx.product.version, "unit": unit.id, "state": "building",
-             "roots": {k: str(v) for k, v in ctx.roots.items() if v is not None}, "steps": recs,
-             "parts": unit.chosen}
-    F.write_json(sp, stamp)
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "NSM_PROGRESS": "1", "NSM_BUILD": str(b),
-           "NSM_UNIT": unit.id, "NSM_CACHE": str(b.parent / "cache"),     # a step's own cache, kept between builds
-           "NSM_PRODUCT_ROOT": str(ctx.roots["product"]),       # the tracer keeps what it reads there (issue #19)
-           **{f"NSM_{k.upper()}": str(v) for k, v in ctx.roots.items() if v is not None and k in ("target", "source")}}
-    stash = b.parent / "stash" / unit.id     # a rerun step's old files, for it to take back (stash.py, #23): in <n>/
-    env.pop("NSM_TEST", None)
-    env.pop("NSM_PARTS", None)
-    if unit.chosen is not None:         # some parts picked (#50): the shared steps leave the others out
-        env["NSM_PARTS"] = ",".join(unit.chosen)
-    if unit.test:
-        env["NSM_TEST"] = "1"        # a dev pack shipped in a test package (#22): its steps build its dev-only rows too
-    made = set()        # the product's files the steps wrote themselves (a cache, a generated file): no edits (#72)
-    procs, last, beside = {}, {}, {}    # the running processes; each rerun step's last record (its hashes are reused);
-    #                                     the steps each step ran beside in its last run
-
-    def save():
-        with lock:
-            F.write_json(sp, stamp)
-
-    def run(i, env):
-        """Run step i; returns None, or the InstallError of its failure."""
-        step = steps[i]
-        name = step_name(step)
-        before = snapshot(b)
-        args = command(ctx, step)
-        log(f"{unit.id}: step {i + 1}/{len(steps)}: {name}")
-        if meter:
-            meter.step(unit.id, i + 1, "start")
-        tail, reported, listed, own_writes = [], [], [], []
-        t0, began = time.monotonic(), time.time_ns()
-        try:
-            proc = subprocess.Popen(args, cwd=ctx.product.root, env=env, stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                                    errors="replace")
-        except OSError as e:
-            code, tail = None, [f"could not start {args[0]}: {e.strerror or e}"]
-        else:
-            with proc:
-                with lock:
-                    procs[i] = proc
-                if cancel is not None and cancel.is_set():
-                    kill_tree(proc)
-                for line in proc.stdout:
-                    line = line.rstrip("\n")
-                    mark = protocol.parse(line)
-                    if mark is None:
-                        tail = (tail + [line])[-TAIL:]
-                        log(f"  {i + 1}| {line}")
-                        continue
-                    reported += [p for p in mark.get("read", []) if isinstance(p, str)]
-                    listed += [p for p in mark.get("listed", []) if isinstance(p, str)]
-                    own_writes += [p for p in mark.get("wrote", []) if isinstance(p, str)]
-                    if meter and ("items" in mark or "tick" in mark):
-                        meter.items(unit.id, i + 1, mark)
-            with lock:
-                procs.pop(i, None)
-            code = proc.returncode
-        seconds = time.monotonic() - t0
-        after = snapshot(b)
-        changed = {rel for rel, k in after.items() if before.get(rel) != k}
-        with lock:
-            near = set(beside.get(i, ()))
-        # beside other steps, a changed file is this step's when its writes name it, another's when that one's do
-        # (they don't overlap: run_beside); with none, everything that changed is its own
-        wrote = {rel for rel in changed if not near or may_write(ctx, step, rel)}
-        # a file it shares with another step stayed in place for this run; one it read and left as it was (it found
-        # it already right: an edit it makes in place) is still its file. Without it the record lost the step's part in
-        # it, and so where it may write and what waits for it (#62, REmix #2713: the sound step's prefabs)
-        read = {c[1] for p in reported if (c := ctx.classify(p)) and c[0] == "build"}
-        wrote |= {rel for rel in left.get(i, ()) & read
-                  if rel in after and rel not in changed and (not near or may_write(ctx, step, rel))}
-        outside = sorted(rel for rel in changed if not may_write(ctx, step, rel)
-                         and not any(may_write(ctx, steps[k], rel) for k in near))
-        stopped = cancel is not None and cancel.is_set()
-        failed = code != 0 or bool(outside) or stopped
-        if meter:
-            meter.step(unit.id, i + 1, "failed" if failed else "done", seconds)
-        if failed:
-            # its old files and what it wrote before failing: the next build deletes them
-            with lock:
-                recs[i]["writes"] = sorted(set(recs[i].get("writes", [])) | wrote)
-                save()
-            if stopped:
-                return InstallError(CANCELLED, f"building {unit.title} was cancelled at step {i + 1}/{len(steps)}; the "
-                                               "steps that finished are kept, and the next build goes on from there",
-                                    unit=unit.id, step=i + 1)
-            if outside and code == 0:
-                return InstallError(FAILED, f"building {unit.title}: step {i + 1}/{len(steps)} ({name}) wrote "
-                                            f"{len(outside)} file(s) outside where it may write (e.g. {outside[0]}); "
-                                            "fix its writes in the product file", unit=unit.id, step=i + 1,
-                                    files=outside)
-            return InstallError(FAILED, f"building {unit.title} failed at step {i + 1}/{len(steps)} ({name}), "
-                                        + (f"exit {code}" if code is not None else "not started") + ":\n  "
-                                        + "\n  ".join(tail), unit=unit.id, step=i + 1, output=tail)
-        with lock:
-            own = {w for r in recs for w in r.get("writes", [])}
-            made.update(c[1] for p in own_writes if (c := ctx.classify(p)) and c[0] == "product")
-            ours = set(made)
-        rec = make_record(ctx, step, wrote, reported, listed, seconds, last.get(i), own, began, ours)
-        with lock:
-            recs[i] = rec
-            save()
-        return None
-
-    stop = threading.Event()
-
-    def watch():        # cancel: kill the running steps and their children; run() then returns CANCELLED
-        while not stop.wait(0.2):
-            if cancel.is_set():
-                with lock:
-                    live = list(procs.values())
-                for proc in live:
-                    kill_tree(proc)
-    if cancel is not None:
-        threading.Thread(target=watch, daemon=True).start()
-    started, ran = time.monotonic(), []
-    pending, active, had, alone, retried, errors = set(todo), set(), {}, set(), set(), []
-    left = {}           # {step: the files it shares with others, left in place when it started} (#62)
-    after = set()       # steps queued again for an earlier step's changed files: they wait for every earlier one (#58)
-    finished = queue.Queue()
-
-    def run_beside(i):
-        """Whether step i may start now, beside the running steps: each names its writes and they can't overlap, so
-        every file that changes is known to be one step's."""
-        if not active:
-            return True
-        if i in alone or alone & active or not steps[i].get("writes"):
-            return False
-        return all(steps[k].get("writes") and not overlap(steps[i]["writes"], steps[k]["writes"]) for k in active)
-
-    def start(i):
-        with lock:
-            beside[i] = set(active)
-            for k in active:
-                beside[k].add(i)
-            if recs[i].get("done") or i not in last:
-                last[i] = recs[i]
-            had[i] = set(recs[i].get("writes", []))
-            others = {w for k, r in enumerate(recs) if k != i for w in r.get("writes", [])}
-            recs[i] = {"name": step_name(steps[i]), "run": steps[i]["run"], "done": False, "writes": sorted(had[i])}
-            save()
-        own = stash / str(i + 1)
-        clear_stash(own)
-        for rel in had[i] - others:         # its own old files: out of the build, into its stash to take back
-            to_stash(b, rel, own)
-        left[i] = had[i] & others
-        for rel in had[i] & others:         # shared ones it may rewrite in place: off the game's copy first
-            detach(b / rel)
-        pending.discard(i)
-        active.add(i)
-
-        def work():
-            err = None
-            try:
-                step_env = {**env, "NSM_STASH": str(own)}
-                if "NSM_PARTS" in env:      # a pick (#50): the step's own parts, empty for a shared step
-                    step_env["NSM_STEP_PARTS"] = ",".join(steps[i].get("parts") or [])
-                err = run(i, step_env)
-            except BaseException as e:      # the runner's own failure: raised in the build's thread
-                err = e
-            finally:
-                clear_stash(own)            # what it didn't take back
-                finished.put((i, err))
-        threading.Thread(target=work, daemon=True).start()
-
-    allowed = set(todo) if only is not None and not full else None
-    skipped = {}        # a build of chosen steps (#65): later steps it would have run again, left for the next build
-
-    def rerun(idx, why):
-        if allowed is not None:
-            skipped.update({k: why for k in idx if k not in allowed})
-            idx = [k for k in idx if k in allowed]
-        idx = sorted(set(idx) - pending)
-        if idx:
-            log(f"{unit.id}: {why}")
-            pending.update(idx)
-            if meter:
-                meter_steps(idx)
-
-    keep_awake(True)
-    w = None        # what each step waits for: worked out again only once a step has ended (#45)
-    try:
-        while pending or active:
-            cancelled = cancel is not None and cancel.is_set()
-            if not errors and not cancelled:
-                w = wait_for() if w is None else w
-                for i in sorted(pending):
-                    if len(active) >= n_jobs:
-                        break
-                    if (i not in active and not (w[i] & (pending | active))
-                            and not ((i in alone or i in after) and any(k < i for k in pending | active))
-                            and run_beside(i)):
-                        start(i)
-            if not active:
-                if errors:
-                    break
-                i = min(pending)
-                raise InstallError(CANCELLED, f"building {unit.title} was cancelled before step {i + 1}/{len(steps)}; "
-                                              "the steps that finished are kept", unit=unit.id, step=i + 1)
-            try:
-                i, err = finished.get(timeout=0.5)
-            except queue.Empty:
-                continue
-            active.discard(i)
-            ran.append(i)
-            w = None
-            if err is not None and not isinstance(err, InstallError):
-                raise err
-            if err:
-                if (err.code == FAILED and beside[i] and i not in retried and not cancelled
-                        and not (cancel is not None and cancel.is_set())):
-                    retried.add(i)
-                    alone.add(i)
-                    rerun([i], f"step {i + 1} failed beside step(s) "
-                               f"{', '.join(str(k + 1) for k in sorted(beside[i]))}; running it again on its own")
-                else:
-                    errors.append(err)
-                continue
-            with lock:
-                known[i] = recs[i]
-            if not p["full"] and set(recs[i]["writes"]) != had[i]:
-                later = range(i + 1, len(steps))
-                # one that already started runs again once, after every earlier step still to finish: each of
-                # those may change its files too, and would otherwise send it round again (#58, REmix #2599)
-                after.update(k for k in later if k in active or k in ran)
-                rerun(list(later),
-                      f"step {i + 1} now writes other files; rerunning the steps after it too")
-            for k in sorted(beside[i]):     # a step that turned out to use the files of one it ran beside: again
-                if k in known and k not in active and recs[k].get("done"):
-                    a, z = min(i, k), max(i, k)
-                    if depends(known[z], known[a]):
-                        rerun([z], f"step {z + 1} uses files of step {a + 1}, which it ran beside; running it again")
-        if errors:
-            raise errors[0]
-    finally:
-        stop.set()
-        keep_awake(False)
-        with lock:
-            live = list(procs.values())
-        for proc in live:               # steps still running when the build stopped on an error of its own
-            kill_tree(proc)
-    if allowed is not None:
-        left = {**{k: "uses files a chosen step's run changed" for k in left_behind(recs, set(ran), allowed)},
-                **{k: why for k, why in skipped.items() if k not in ran}}
-        if p["full"]:       # a first build of chosen steps: every other step is still to build
-            left.update({k: "not built yet" for k in range(len(steps)) if k not in ran and k not in left})
-        for k in sorted(left):
-            recs[k] = {**recs[k], "done": False, "left": f"left by a build of chosen steps: {left[k]}"}
-        if left:
-            log(f"{unit.id}: left for the next build: "
-                + ", ".join(f"step {k + 1} ({step_name(steps[k])})" for k in sorted(left)))
-        stamp["left"] = [k + 1 for k in sorted(left)]
-    stamp.update(state="built", builtAt=F.now(), seconds=round(time.monotonic() - started),
-                 ran=[i + 1 for i in ran])
-    save()
-    return stamp
+def across(product, build, unit):
+    """What each step of a built unit waits for in the units before it (#82, DESIGN #26), by their stamps: {"units":
+    [the units compared: those wholly built], "waits": {step name: {unit id: [step names]}}}."""
+    from nsm_installer.building import Uses
+    uses, out = Uses(), {"units": [], "waits": {}}
+    recs = (read_stamp(build, unit.id) or {}).get("steps", [])
+    for other in product.units():
+        if other.id == unit.id:
+            break
+        theirs = (read_stamp(build, other.id) or {}).get("steps", [])
+        if not other.steps or not theirs or not all(r.get("done") for r in theirs):
+            continue
+        out["units"].append(other.id)
+        for r in recs:
+            if used := sorted(t["name"] for t in theirs if uses.depends(r, t)):
+                out["waits"].setdefault(r["name"], {})[other.id] = used
+    return out
 
 
 def record_times(product, build, units):
@@ -1032,6 +737,7 @@ def record_times(product, build, units):
         if recs and all(r.get("done") for r in recs):       # what each step waits for, for a first build (#13)
             data[unit.id]["waits"] = {r["name"]: sorted({recs[k]["name"] for k in range(i) if depends(r, recs[k])})
                                       for i, r in enumerate(recs)}
+            data[unit.id]["across"] = across(product, build, unit)
     F.write_json(path, data)
     return {"path": str(path), "units": [u.id for u in units]}
 

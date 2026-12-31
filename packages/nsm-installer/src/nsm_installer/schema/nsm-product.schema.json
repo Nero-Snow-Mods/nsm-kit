@@ -265,12 +265,16 @@
     },
     "measured": {
      "$ref": "#/$defs/path",
-     "description": "A JSON file beside the product file with what a reference build measured, per unit: {\"<unit>\": {\"seconds\": {\"<step name>\": s}, \"waits\": {\"<step name>\": [\"<earlier step name>\"]}, \"bytes\": n}} (`nsm-install build --record-times` writes it): the meter's weights, the free-space check, and which steps a first build may run side by side (DESIGN #15, #13)."
+     "description": "A JSON file beside the product file with what a reference build measured, per unit: {\"<unit>\": {\"seconds\": {\"<step name>\": s}, \"waits\": {\"<step name>\": [\"<earlier step name>\"]}, \"across\": {\"units\": [\"<earlier unit>\"], \"waits\": {\"<step name>\": {\"<earlier unit>\": [\"<its step name>\"]}}}, \"bytes\": n}} (`nsm-install build --record-times` writes it): the meter's weights, the free-space check, and which steps a first build may run side by side (DESIGN #15, #13)."
     },
     "jobs": {
      "type": "integer",
      "minimum": 1,
      "description": "How many of a unit's build steps may run at once (at most the PC's processors). A step waits for every earlier step it uses the files of (by the last build's records, or for a first build the measured waits, else every earlier step), and runs beside others only when it and they list `writes` that can't overlap. 1 (the default): one at a time."
+    },
+    "together": {
+     "type": "boolean",
+     "description": "Build the units side by side too, `jobs` steps at once over all of them (DESIGN #26). A step also waits for the steps of units before it whose files it uses (by the last build's records, or for a first build the measured `across`, else every step of those units). false (the default): one unit after another."
     }
    }
   },
@@ -409,13 +413,41 @@
     "check": {
      "type": "array",
      "items": {
-      "type": "array",
-      "minItems": 1,
-      "items": {
-       "type": "string"
-      }
+      "anyOf": [
+       {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+         "type": "string"
+        }
+       },
+       {
+        "type": "object",
+        "required": [
+         "run",
+         "packs"
+        ],
+        "additionalProperties": false,
+        "properties": {
+         "run": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+           "type": "string"
+          }
+         },
+         "packs": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "minItems": 1
+         }
+        }
+       }
+      ]
      },
-     "description": "Command lines run before packaging ({python}, {product}): the mod's checks that its tools are the official ones, its helpers built. A non-zero exit stops it."
+     "description": "Command lines run before packaging ({python}, {product}): the mod's checks that its tools are the official ones, its helpers built. A non-zero exit stops it. With packs: run only when one of them is in the package."
     },
     "add": {
      "type": "array",
@@ -449,6 +481,14 @@
         "type": "string",
         "minLength": 1,
         "description": "Its entry in credits (by name)."
+       },
+       "packs": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "minItems": 1,
+        "description": "Only when one of these packs is in the package."
        },
        "note": {
         "type": "string"

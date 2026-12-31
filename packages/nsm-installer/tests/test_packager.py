@@ -125,6 +125,20 @@ def test_a_test_package_takes_its_dev_packs_whole(mod):
     assert [x["released"] for x in doc["packs"] if x["id"] == "p2"] == [True]
 
 
+def test_a_packs_own_tool_and_check_go_only_with_the_pack(mod):
+    def tool(doc):
+        doc["package"]["add"].append({"from": "cache/p2_tool", "to": "third_party/p2_tool", "credit": "Some Tool", "packs": ["p2"]})
+        doc["package"]["check"] = [["{python}", "always.py"], {"run": ["{python}", "p2.py"], "packs": ["p2"]}]
+    p, pkg = load(mod, tool)
+    without = packager.for_packs(p, pkg, packager.dev_packs(p))
+    assert len(without["add"]) == 1 and without["check"] == [["{python}", "always.py"]]
+    with_it = packager.for_packs(p, pkg, packager.dev_packs(p, ["p2"]))
+    assert len(with_it["add"]) == 2 and with_it["check"][1] == ["{python}", "p2.py"]
+    pkg["add"][1]["packs"] = ["nobody"]
+    with pytest.raises(packager.PackageError, match="nobody"):
+        packager.for_packs(p, pkg, [])
+
+
 def test_dev_only_steps_and_test_packs_in_the_shipped_product_file(mod):
     """#18: a step's `released: false` is left out of the player's product file and its script doesn't ship (onlyUsed),
     unless a test package names its pack, which ships whole. #22: a test pack is marked `test` (its steps get

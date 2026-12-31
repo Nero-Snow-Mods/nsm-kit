@@ -153,6 +153,19 @@ def matches(pattern, rel):
     return bool(_pattern(pattern).match(rel))
 
 
+def wild(pattern):
+    return any(c in pattern for c in "*?")
+
+
+@lru_cache(maxsize=1024)
+def any_of(patterns):
+    """A test whether a path matches one of these patterns (a tuple), as `matches`: plain names are looked up at once,
+    for a step may name more than a thousand files."""
+    names = frozenset(p.lower() for p in patterns if not wild(p))
+    others = tuple(p for p in patterns if wild(p))
+    return lambda rel: rel.lower() in names or any(matches(p, rel) for p in others)
+
+
 def literal_prefix(pattern):
     """The folders of a pattern before its first wildcard ("natives/x64/ui" for "natives/x64/ui/**/ui2121.gui.*")."""
     parts = []
