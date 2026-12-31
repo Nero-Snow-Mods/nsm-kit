@@ -11,6 +11,10 @@ Players affected: only once a mod uses it: a first install of several packs buil
 - With `jobs` over 1, the step that starts the longest chain of waiting steps goes first (#78).
 - A step that looked for a file, or listed a folder, that a later step of its own unit made is no longer called stale
   after the unit's first build (a unit whose files aren't under its `packFiles`, as one packed into a `.pak`).
+- A step that ended before an earlier step it uses the files of had started (measured waits recorded from a build in the
+  wrong order) runs again after that one. Before, it silently kept what it made without them.
+- A file a step beside is still writing (`x.pak.part` beside its `x.pak`), or that is gone again, no longer fails the
+  steps that end meanwhile, and "failed beside step(s)" says why.
 - A step whose `writes` name many files (a thousand and more) no longer slows the build: names are looked up, not
   compared one by one.
 

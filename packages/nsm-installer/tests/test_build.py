@@ -264,7 +264,7 @@ d.mkdir(parents=True, exist_ok=True)
 LOOK_STEP = """import json, os, sys
 from pathlib import Path
 name, build = sys.argv[1], Path(os.environ["NSM_BUILD"])
-print("@@nsm " + json.dumps({"read": [(build / "natives/made/two/f").as_posix()] if name == "one" else [],
+print("@@nsm " + json.dumps({"read": [(build / "natives/made" / x).as_posix() for x in ("two", "two/f")] if name == "one" else [],
                               "listed": [(build / "natives/made").as_posix()]}), flush=True)
 for f in (build / "natives/made" / name / "f", build / "natives/stm/_Demo/p1" / name):
     f.parent.mkdir(parents=True, exist_ok=True)

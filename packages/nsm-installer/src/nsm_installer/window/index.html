@@ -753,8 +753,9 @@ $("p-cancel").onclick = () => { $("p-cancel").disabled = true; $("p-line").textC
 function totalSteps() { return (prog.counted || []).reduce((sum, n) => sum + ((prog.stepsOf || {})[n] || 0), 0); }
 
 function partTitle(e) {
-  const title = prog.building && prog.building.size > 1 ? [...prog.building.values()].join(", ") : e.title;
-  $("p-title").textContent = t(e.kind === "build" ? "progress.buildPart" : "progress.installPart", {title, n: e.n, of: e.of});
+  const several = e.kind === "build" && prog.building.size > 1;
+  $("p-title").textContent = several ? t("progress.buildParts", {title: [...prog.building.values()].join(", ")})
+    : t(e.kind === "build" ? "progress.buildPart" : "progress.installPart", {title: e.title, n: e.n, of: e.of});
 }
 
 function onEvent(e) {

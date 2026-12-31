@@ -280,7 +280,7 @@ def drop_own(ctx, recs):
     own = {w for r in recs for w in r.get("writes", [])}
     held = own | folders(own)
     for r in recs:
-        for key, mine in (("reads", lambda rel: rel in own),
+        for key, mine in (("reads", lambda rel: rel in held),
                           ("listings", lambda rel: all(f"{rel}/{n}" in held for n in listing(ctx, rel) or ["?"]))):
             at = r.get("reads", {}) if key == "reads" else r
             name = "build" if key == "reads" else "buildListings"
