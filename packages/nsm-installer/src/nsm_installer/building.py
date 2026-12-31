@@ -253,8 +253,10 @@ class UnitBuild:
         read = {c[1] for p in reported if (c := ctx.classify(p)) and c[0] == "build"}
         wrote |= {rel for rel in self.left.get(i, ()) & read
                   if rel in after and rel not in changed and (not near or S.may_write(ctx, step, rel))}
-        outside = sorted(rel for rel in changed if not S.may_write(ctx, step, rel)
-                         and not any(S.may_write(u.ctx, u.steps[k], rel) for u, k in near)
+        def anyones(rel):
+            return S.may_write(ctx, step, rel) or any(S.may_write(u.ctx, u.steps[k], rel) for u, k in near)
+        # x.pak.part beside x.pak: a step beside this one is still writing it
+        outside = sorted(rel for rel in changed if not anyones(rel) and not (near and anyones(rel.rpartition(".")[0]))
                          and F.long(b / rel).exists())      # gone again: a file some step made only to use it
         stopped = self.cancelled()
         failed = code != 0 or bool(outside) or stopped
