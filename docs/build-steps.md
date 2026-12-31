@@ -58,7 +58,9 @@ both steps' records in the last build's stamp; for a first build by the `waits` 
 with neither, for every earlier step, as one at a time does. It runs beside others only when it and each of them list
 `writes` patterns that can't name the same file, so every file that changes while they run is known to be one step's
 (a step with no `writes` runs alone). A step that failed beside another runs again on its own before the build fails;
-one whose new record says it uses the files of a step it ran beside runs again after it. Each step's stash is its own
+one whose new record says it uses the files of a step it ran beside, or of an earlier step that ended after it, runs
+again after it. The log gives the reason. Steps beside each other should make no temporary files in the build outside
+their own `writes` (`x.part` beside an allowed `x` is let through): the runner can't tell whose they are. Each step's stash is its own
 (`stash\<unit>\<n>`). Of the steps that may start, the one with the longest chain of steps waiting for it (by their
 expected seconds) goes first. The default, 1, runs the steps one at a time in their order.
 
