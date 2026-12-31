@@ -420,6 +420,7 @@ class Product:
         self.build_ignore = d.get("build", {}).get("ignore", [])
         self.measured_file = d.get("build", {}).get("measured")
         self.build_jobs = d.get("build", {}).get("jobs", 1)     # how many of a unit's steps may run at once (#13)
+        self.build_together = d.get("build", {}).get("together", False)     # units built side by side (#82)
         self.data_folder = d.get("dataFolder") or self.id
         self.former_data_folders = d.get("formerDataFolders", [])     # renamed to data_folder when found (#53)
 

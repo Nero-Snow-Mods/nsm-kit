@@ -54,7 +54,8 @@ class Meter:
     # -- what is planned
     @_locked
     def plan(self, parts):
-        """parts: [{"kind": "build", "unit", "title", "steps": [{"n", "what", "expect", "after"?}], "total"?, "jobs"?}
+        """parts: [{"kind": "build", "unit", "title", "steps": [{"n", "what", "expect", "after"?}], "total"?, "jobs"?,
+        "together"? (its steps run beside the other units')}
         or {"kind": "install", "unit", "title", "files"}]; a build's steps are the ones it will run, n and total (its
         step count) as in the unit's list."""
         self.parts = []
@@ -188,29 +189,35 @@ class Meter:
                         and not any(s["expect"] >= MIN_STEP for s in seen)):
             return None
         pace = min(4.0, max(0.25, sum(s["took"] for s in seen) / sum(s["expect"] for s in seen)))
-        end = 0.0
-        for p in self.parts:        # one part after another: units build in turn, then the installs
+        builds = [p for p in self.parts if p["kind"] == "build"]
+        if any(p.get("together") for p in builds):      # units side by side (#82)
+            end = self._play(builds, pace, now)
+        else:                       # one unit after another
+            end = sum(self._play([p], pace, now) for p in builds)
+        for p in self.parts:        # then the installs
             if p["kind"] == "build":
-                end += self._play(p, pace, now)
-            elif p["state"] != "done":
+                continue
+            if p["state"] != "done":
                 w = 1.0 + INSTALL_SECONDS_PER_FILE * (p.get("files") or 0)
                 end += w * (1 - p["done"] / p["files"]) if p.get("files") else w
         return end
 
     @staticmethod
-    def _play(p, pace, now):
-        """When the build part's last step ends, from now: its steps run as the runner runs them."""
+    def _play(parts, pace, now):
+        """When these build parts' last step ends, from now: their steps run as the runner runs them, side by side."""
         left, ends, live = {}, {}, {}
-        for s in p["steps"]:
+        steps = {(p["n"], s["n"]): s for p in parts for s in p["steps"]}
+        for key, s in steps.items():
             if s["state"] == "done":
-                ends[s["n"]] = 0.0
+                ends[key] = 0.0
             elif s["state"] == "start":
                 full = s["expect"] * pace
-                live[s["n"]] = max(full - (now - s.get("t0", now)), full / 10)
+                live[key] = max(full - (now - s.get("t0", now)), full / 10)
             elif s["state"] != "failed":
-                left[s["n"]] = s["expect"] * pace
-        lanes = max(1, p.get("jobs") or 1)
-        after = {s["n"]: [a for a in s["after"] if a in left or a in live] for s in p["steps"]}
+                left[key] = s["expect"] * pace
+        lanes = max(1, *(p.get("jobs") or 1 for p in parts))
+        after = {(part, n): [a for a in ((part, x) for x in s["after"]) if a in left or a in live]
+                 for (part, n), s in steps.items()}
         clock, pending = 0.0, sorted(left)
         while pending or live:
             for n in list(pending):

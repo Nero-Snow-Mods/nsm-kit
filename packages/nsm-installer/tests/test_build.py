@@ -261,6 +261,17 @@ d.mkdir(parents=True, exist_ok=True)
 """
 
 
+LOOK_STEP = """import json, os, sys
+from pathlib import Path
+name, build = sys.argv[1], Path(os.environ["NSM_BUILD"])
+print("@@nsm " + json.dumps({"read": [(build / "natives/made/two/f").as_posix()] if name == "one" else [],
+                              "listed": [(build / "natives/made").as_posix()]}), flush=True)
+for f in (build / "natives/made" / name / "f", build / "natives/stm/_Demo/p1" / name):
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(name, encoding="utf-8")
+"""
+
+
 def test_independent_steps_run_side_by_side(b):
     """#13: with build.jobs, a step runs beside the others when the last build's records (or, for a first build, the
     measured waits) say it uses none of their files and their writes can't overlap; it waits for the ones whose files
@@ -336,6 +347,91 @@ def test_independent_steps_run_side_by_side(b):
     assert len(t["c"]) == 2 and any("step 3 uses files of step 2, which it ran beside" in s for s in said), said
     assert t["c"][1][0] >= t["b"][0][1] and (b.d / "c/c.user.2").read_text(encoding="utf-8") == "c(a()b())"
     assert b.state()["current"], b.state()
+
+
+def test_units_side_by_side(b, monkeypatch):
+    """#82: with build.together, units build at once: a step waits for the steps of the units before it whose files it
+    uses, by the records or the measured `across`; with neither, for all of theirs. One whose record was wrong runs
+    again; a failure stops every unit and keeps what finished."""
+    w = b.w
+    if (os.cpu_count() or 1) < 2:
+        pytest.skip("one processor: steps run one at a time")
+    p1, p2 = "natives/stm/_Demo/p1", "natives/stm/_Demo/p2"
+    write(w.mod, {"fake/side_step.py": SIDE_STEP, "sheets/a.json": "[]", "sheets/b.json": "[]", "sheets/x.json": "[]",
+                  "sheets/y.json": json.dumps([f"{p1}/b/b.user.2"])})
+
+    def side(unit, name, sleep):
+        to = f"natives/stm/_Demo/{unit}/{name}"
+        return {"name": name, "run": ["{python}", "fake/side_step.py", name, to, str(sleep)], "trace": True,
+                "writes": [f"{to}/**"]}
+    b.set_steps([side("p1", "a", 0.2), side("p1", "b", 1.0)])
+    b.set_steps([side("p2", "x", 1.0), side("p2", "y", 0.2)], unit="p2")
+    doc = json.loads((w.mod / "nsm-product.json").read_text(encoding="utf-8"))
+    doc["build"].update(jobs=4, together=True, measured="measured.json")
+    w.save(doc)
+    log = []
+
+    def build(**kw):
+        log.clear()
+        r = engine.build(w.product, ["p1", "p2"], game_dir=w.game, build=w.build,
+                         sources=[f"p1={w.src1}", f"p2={w.src2}"], log=log.append, **kw)
+        times = {}
+        for line in b.ran():
+            name, t0, t1 = json.loads(line)
+            times.setdefault(name, []).append((t0, t1))
+        return r, times
+    made = lambda: (w.build / p2 / "y/y.user.2").read_text(encoding="utf-8")      # noqa: E731
+    _, t = build()
+    assert t["x"][0][0] >= t["b"][0][1], "nothing known: p2 waits for the whole of p1"
+    assert made() == "y(b())"
+    r, t = build(full=True, record_times=True)
+    assert t["x"][0][0] < t["b"][0][1], "by the records x uses nothing of p1: beside it"
+    assert t["y"][0][0] >= t["b"][0][1] and made() == "y(b())", "y reads b's file: it waits for b"
+    assert [u["ran"] and sorted(u["ran"]) for u in r["units"]] == [[1, 2], [1, 2]]
+    measured = json.loads((w.mod / "measured.json").read_text(encoding="utf-8"))
+    assert measured["p2"]["across"] == {"units": ["p1"], "waits": {"y": {"p1": ["b"]}}}
+    shutil.rmtree(w.build.parent)
+    _, t = build()
+    assert t["x"][0][0] < t["b"][0][1] and t["y"][0][0] >= t["b"][0][1], "a first build by the measured waits"
+    # the measured waits miss that y uses b's file: it runs too early, then again on the file as built
+    del measured["p2"]["across"]["waits"]["y"]
+    (w.mod / "measured.json").write_text(json.dumps(measured), encoding="utf-8")
+    shutil.rmtree(w.build.parent)
+    _, t = build()
+    assert len(t["y"]) == 2 and made() == "y(b())" and any("p2: running again on its own" in s for s in log), log
+    assert all(steps.state(steps.Context(w.product, w.product.unit(u), w.build, w.game, src))["current"]
+               for u, src in (("p1", w.src1), ("p2", w.src2)))
+    # a rebuild of p1's step changes the file y reads: y's plan waits for p1
+    b.sheet("b", "[ ]")
+    b.sheet("x", "[ ]")
+    _, t = build()
+    assert set(t) == {"b", "x", "y"} and t["y"][0][0] >= t["b"][0][1], t
+    # a step that fails for good stops both units; what finished is kept
+    (w.mod / "sheets/a.json").write_text("not json", encoding="utf-8")
+    e = expect(1, build, full=True)
+    assert "Pack One failed at step 1/2 (a)" in e.message
+    assert steps.unfinished(w.build, "p1") == [1], "b had finished: kept"
+    (w.mod / "sheets/a.json").write_text("[]", encoding="utf-8")
+    build()
+    assert made() == "y(b())" and not steps.unfinished(w.build, "p1") and not steps.unfinished(w.build, "p2")
+
+
+def test_a_file_a_later_step_makes_is_the_units_own(b):
+    """A step that looks for a file, or lists a folder, a later step of its unit makes, outside the unit's built roots,
+    is current after a first build."""
+    w = b.w
+    write(w.mod, {"fake/look_step.py": LOOK_STEP})
+    look, late = ({"name": n, "run": ["{python}", "fake/look_step.py", n], "writes": [f"natives/made/{n}/**", to]}
+                  for n, to in (("one", "natives/stm/_Demo/p1/one"), ("two", "natives/stm/_Demo/p1/two")))
+    doc = json.loads((w.mod / "nsm-product.json").read_text(encoding="utf-8"))
+    doc["build"]["ignore"].append("natives/made/**")
+    w.save(doc)
+    b.set_steps([look, late])
+    b.build()
+    assert b.state()["current"], b.state()
+    (w.build / "natives/made/other").mkdir()
+    (w.build / "natives/made/other/x").write_text("another unit's", encoding="utf-8")
+    assert "natives/made/ changed" not in b.state()["why"]
 
 
 MORE_STEP = """import json, os, sys, time

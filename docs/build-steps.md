@@ -59,7 +59,17 @@ with neither, for every earlier step, as one at a time does. It runs beside othe
 `writes` patterns that can't name the same file, so every file that changes while they run is known to be one step's
 (a step with no `writes` runs alone). A step that failed beside another runs again on its own before the build fails;
 one whose new record says it uses the files of a step it ran beside runs again after it. Each step's stash is its own
-(`stash\<unit>\<n>`). The default, 1, runs the steps one at a time in their order.
+(`stash\<unit>\<n>`). Of the steps that may start, the one with the longest chain of steps waiting for it (by their
+expected seconds) goes first. The default, 1, runs the steps one at a time in their order.
+
+**Units side by side** (`"build": {"together": true}`, #82, DESIGN #26): a build or an install of several units runs the
+steps of all of them at once, `jobs` in all. A step also waits for the steps of the units before it that it uses the
+files of (or that use its files), by both records, else by the measured `across`, else for every step of those units;
+`writes` that may overlap keep steps of two units apart as they do within one. A unit whose last records use files of a
+unit still being built is planned once that one is done. When the records or the measured waits were wrong (a step
+used another unit's file and ran beside or before the step that writes it), it runs again on its own at the end. A
+failure stops every unit: running steps end, what finished is kept. The steps' own lines in the log start with their
+unit (`  re3 4| ...`). A build of chosen steps still goes one unit after another.
 
 **Another unit's built files** (#50, REmix #2544): a file a step read in the build that is none of its unit's (not
 under its built roots, written by none of its steps) is kept in its record with its size and time, also when it wasn't

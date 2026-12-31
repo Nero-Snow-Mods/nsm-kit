@@ -3,6 +3,17 @@
 Each release's section is its GitHub release notes and what `nsm-pins` shows a mod (DESIGN #7, #16): what was fixed
 or added, and a `Players affected:` line. Patch = fixes only, minor = additions, major = the mod must change (DESIGN #6).
 
+## 0.13.0
+Players affected: only once a mod uses it: a first install of several packs builds them side by side, much sooner done.
+- `"build": {"together": true}` (#82, DESIGN #26): the units of one build or install are built side by side, `jobs`
+  steps at once over all of them. A step waits for the steps of other units it uses the files of; `--record-times`
+  records those waits for a first build (`across`): record after a build of every unit.
+- With `jobs` over 1, the step that starts the longest chain of waiting steps goes first (#78).
+- A step that looked for a file, or listed a folder, that a later step of its own unit made is no longer called stale
+  after the unit's first build (a unit whose files aren't under its `packFiles`, as one packed into a `.pak`).
+- A step whose `writes` name many files (a thousand and more) no longer slows the build: names are looked up, not
+  compared one by one.
+
 ## 0.12.1
 Players affected: no; a mod's developers: a file edited while a build runs is no longer taken as built.
 - A product file changed while a step that reads it ran is stamped as edited, so the next build runs the step again

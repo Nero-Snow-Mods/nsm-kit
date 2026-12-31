@@ -24,7 +24,7 @@ import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from nsm_installer import __version__, games, picks, steps
+from nsm_installer import __version__, building, games, picks, steps
 from nsm_installer import files as F
 from nsm_installer.meter import Meter
 from nsm_installer.errors import (BUSY, CANCELLED, CONFLICT, FAILED, LEAVES, MISSING, NEWER, NO_SPACE, NOT_INSTALLED,
@@ -447,11 +447,8 @@ def _build_and_install(product, game, build, todo, builds, ctxs, present, found,
         steps.writable(build)
     for uid in builds:
         log(f"{uid}: building {product.unit(uid).title} from your games")
-        if meter:
-            meter.part("build", uid, "start")
-        steps.build(ctxs[uid], log, meter=meter, cancel=cancel)
-        if meter:
-            meter.part("build", uid, "done")
+    if builds:
+        building.build_units([ctxs[uid] for uid in builds], log, meter=meter, cancel=cancel)
     if not dry_run:
         todo = todo + _followers(product, game, build, todo, present, found, log, cancel)
     present = game.installed() if builds else present
@@ -719,19 +716,14 @@ def build(product, units=None, *, game_dir=None, build=None, sources=None, full=
         meter.plan([steps.meter_part(ctxs[uid], None if full else states[uid], only.get(uid), as_built) for uid in run])
     try:
         with steps.build_lock(product, build, make=True) if run else contextlib.nullcontext():
-            for uid, ctx in ctxs.items():
+            stamps = building.build_units([ctxs[uid] for uid in run], log, full, meter, cancel, only, as_built) if run else {}
+            for uid in ctxs:
                 if uid not in run:
                     report["units"].append({"unit": uid, "why": states[uid]["why"], "ran": [], "seconds": 0})
                     continue
-                if meter:
-                    meter.part("build", uid, "start")
-                stamp = steps.build(ctx, log, full=full, meter=meter, cancel=cancel, only=only.get(uid),
-                                    as_built=as_built)
-                if meter:
-                    meter.part("build", uid, "done")
                 report["units"].append({"unit": uid, "why": "a full build" if full else states[uid]["why"],
-                                        "ran": stamp["ran"], "seconds": stamp["seconds"],
-                                        **({"left": stamp["left"]} if "left" in stamp else {})})
+                                        "ran": stamps[uid]["ran"], "seconds": stamps[uid]["seconds"],
+                                        **({"left": stamps[uid]["left"]} if "left" in stamps[uid] else {})})
     except InstallError as e:
         if meter:
             meter.finish(ok=False, cancelled=e.code == CANCELLED)

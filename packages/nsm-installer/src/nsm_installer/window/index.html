@@ -750,22 +750,36 @@ async function moveData() {
 
 $("p-cancel").onclick = () => { $("p-cancel").disabled = true; $("p-line").textContent = t("progress.cancelling"); api().cancel(); };
 
+function totalSteps() { return (prog.counted || []).reduce((sum, n) => sum + ((prog.stepsOf || {})[n] || 0), 0); }
+
+function partTitle(e) {
+  const title = prog.building && prog.building.size > 1 ? [...prog.building.values()].join(", ") : e.title;
+  $("p-title").textContent = t(e.kind === "build" ? "progress.buildPart" : "progress.installPart", {title, n: e.n, of: e.of});
+}
+
 function onEvent(e) {
   if (e.fraction != null) { prog.fraction = Math.max(prog.fraction, e.fraction); $("p-bar").style.width = (prog.fraction * 100).toFixed(1) + "%"; }
   if (e.event === "plan") {
     // each build part's step count, for "N of M steps done" (REmix #1917)
     prog.stepsOf = {};
     for (const p of e.parts || []) if (p.steps) prog.stepsOf[p.n] = p.steps.length;
-    if (prog.part) prog.total = prog.stepsOf[prog.part.n] || prog.total;
+    if (prog.part) prog.total = totalSteps();
   } else if (e.event === "part" && e.state === "start") {
-    prog.part = e; prog.running = {}; prog.files = null; prog.done = new Set();
-    prog.total = (prog.stepsOf || {})[e.n] || 0;
-    $("p-title").textContent = t(e.kind === "build" ? "progress.buildPart" : "progress.installPart", {title: e.title, n: e.n, of: e.of});
+    // packs built side by side (#82) are all named, their steps counted together
+    if (!prog.building || !prog.building.size || e.kind !== "build") { prog.running = {}; prog.done = new Set(); prog.counted = []; prog.building = new Map(); }
+    if (e.kind === "build") prog.building.set(e.n, e.title);
+    prog.part = e; prog.files = null; prog.counted.push(e.n);
+    prog.total = totalSteps();
+    partTitle(e);
+  } else if (e.event === "part" && e.state === "done" && prog.building && prog.building.delete(e.n)) {
+    const [n, title] = [...prog.building.entries()][0] || [];
+    if (n) partTitle({kind: "build", n, title, of: e.of});
   } else if (e.event === "step") {
-    if (e.state === "start") { prog.running[e.n] = {what: String(e.what || "").split(" ")[0], items: {}}; if (prog.done) prog.done.delete(e.n); }
-    else { delete prog.running[e.n]; if (e.state === "done" && prog.done) prog.done.add(e.n); }
-  } else if (e.event === "items" && prog.running[e.step]) {
-    prog.running[e.step].items = e.items;
+    const key = e.part + ":" + e.n;
+    if (e.state === "start") { prog.running[key] = {what: String(e.what || "").split(" ")[0], items: {}}; if (prog.done) prog.done.delete(key); }
+    else { delete prog.running[key]; if (e.state === "done" && prog.done) prog.done.add(key); }
+  } else if (e.event === "items" && prog.running[e.part + ":" + e.step]) {
+    prog.running[e.part + ":" + e.step].items = e.items;
   } else if (e.event === "files") {
     prog.files = [e.done, e.total];
   }
