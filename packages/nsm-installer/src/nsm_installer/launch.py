@@ -73,36 +73,43 @@ def attach_console():
         sys.stderr = sys.stderr or open(os.devnull, "w")
 
 
-def no_console_windows():
-    """With no console of our own (the window, or a step it runs), every program we start that wants a console would
-    open a visible one for a moment: give them none (REmix #428)."""
-    if os.name != "nt" or ctypes.windll.kernel32.GetConsoleWindow():
-        return
-    import subprocess
-    no_window = subprocess.CREATE_NO_WINDOW
-    init = subprocess.Popen.__init__
-
-    def popen(self, *a, creationflags=0, **k):
-        init(self, *a, creationflags=creationflags | no_window, **k)
-    subprocess.Popen.__init__ = popen
-
-
-def full_speed():
-    """Every process of the exe (the window, the installer, each build step) opts out of Windows' power throttling:
-    double-clicked from Explorer, a windowless program ran in Windows 11's efficiency mode, ~2.3x slower (REmix
-    #1917)."""
+def full_speed(handle=None):
+    """Opt a process (default: this one) out of Windows' power throttling: double-clicked from Explorer, a windowless
+    program runs in Windows 11's efficiency mode, several times slower (REmix #1917). A process it starts doesn't
+    inherit the opt-out."""
     if os.name != "nt":
         return
     try:
         class Throttle(ctypes.Structure):
             _fields_ = [("Version", ctypes.c_uint32), ("ControlMask", ctypes.c_uint32), ("StateMask", ctypes.c_uint32)]
-        k32 = ctypes.windll.kernel32
+        k32 = ctypes.WinDLL("kernel32")
         k32.GetCurrentProcess.restype = ctypes.c_void_p
         k32.SetProcessInformation.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
         t = Throttle(1, 0x1, 0x0)       # control EXECUTION_SPEED, state off
-        k32.SetProcessInformation(k32.GetCurrentProcess(), 4, ctypes.byref(t), ctypes.sizeof(t))
+        k32.SetProcessInformation(k32.GetCurrentProcess() if handle is None else int(handle), 4, ctypes.byref(t),
+                                  ctypes.sizeof(t))
     except (OSError, AttributeError):
         pass
+
+
+def programs_we_start():
+    """Every program this process starts runs at full speed too (full_speed), also one that isn't ours and can't ask
+    for it. With no console of our own (the window, or a step it runs) it gets none either: a program that wants one
+    would open a visible one for a moment (REmix #428). None at all (DETACHED_PROCESS), not a hidden one
+    (CREATE_NO_WINDOW): Windows starts a conhost.exe for each hidden one, in efficiency mode, and 20 small programs at
+    once took 11 ms a start instead of 1.2. A program that itself starts console programs needs the hidden one, or
+    theirs are seen: who starts it says so in its creationflags, which are kept."""
+    if os.name != "nt":
+        return
+    import subprocess
+    consoles = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_CONSOLE | subprocess.DETACHED_PROCESS
+    ours = 0 if ctypes.windll.kernel32.GetConsoleWindow() else subprocess.DETACHED_PROCESS
+    init = subprocess.Popen.__init__
+
+    def popen(self, *a, creationflags=0, **k):
+        init(self, *a, creationflags=creationflags if creationflags & consoles else creationflags | ours, **k)
+        full_speed(self._handle)
+    subprocess.Popen.__init__ = popen
 
 
 def main(args=None):
@@ -110,7 +117,7 @@ def main(args=None):
     args = sys.argv[1:] if args is None else args
     if args:
         attach_console()
-    no_console_windows()
+    programs_we_start()
     full_speed()
     for stream in (sys.stdout, sys.stderr):
         try:

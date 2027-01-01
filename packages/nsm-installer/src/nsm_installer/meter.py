@@ -5,8 +5,9 @@ change to a listener as an event dict, which the command line streams as JSON li
 
 Weights: a build's steps by their expected seconds (steps.expected: this PC's last time for the step, else the
 product's measured time, else the step's own `seconds`, else a default), an install of files by their count. A running
-step's share is its items done (@@nsm markers, protocol.py) or, for a step that reports none, its time so far against
-its expected time, held below 90%. The fraction shown never goes back (a step rerun, a file count learned late).
+step's share is its items done (@@nsm markers, protocol.py), at most twice its time so far against its expected time (a
+step names its later items only when it gets to them: all done so far isn't all), or, for a step that reports none, that
+time alone, held below 90%. The fraction shown never goes back (a step rerun, a file count learned late).
 
 Time left: the rest of the run played out, the parts one after another, a build's steps as the runner runs them (each
 after the steps it names in `after`, at most `jobs` at once); a step takes its expected seconds scaled by this PC's pace
@@ -14,8 +15,11 @@ after the steps it names in `after`, at most `jobs` at once); a step takes its e
 less than a tenth of it), then each install its files. None until enough has finished to set the pace (MIN_SEEN of the
 expected work, or one step expected to take MIN_STEP seconds).
 
+Steps done: counted over every unit's build at once. The total is set by plan() and stays; a step that runs again counts
+once, and a step the build adds later isn't counted, so the count never goes down.
+
 Every event has "event" (plan, part, step, items, files, done), "fraction" (0-1), "elapsed" and "left" (seconds; left
-None while too early to tell), plus its own fields:
+None while too early to tell), "count" ([steps done, all steps] of the whole run), plus its own fields:
     plan   parts: [{n, kind (build|install), unit, title, steps?: [{n, what, expect, after}], total?, files?}]
     part   n, of, kind, unit, title, state (start|done)
     step   part, n, of, what, state (start|done|failed), seconds (done or failed); n and of count the unit's whole list
@@ -50,6 +54,8 @@ class Meter:
         self.parts = []
         self.started = clock()
         self.shown = 0.0            # the fraction last shown: never goes back
+        self.planned = set()        # (unit, step number) of every step planned at the start
+        self.finished = set()       # those that have finished at least once
 
     # -- what is planned
     @_locked
@@ -66,6 +72,8 @@ class Meter:
             else:
                 part["done"] = 0
             self.parts.append(part)
+        self.planned = {(p["unit"], s["n"]) for p in self.parts if p["kind"] == "build" for s in p["steps"]}
+        self.finished = set()
         self._emit("plan", parts=[self._public(p) for p in self.parts])
 
     @staticmethod
@@ -101,6 +109,8 @@ class Meter:
         if p is None:
             return
         p["state"] = state
+        if kind == "build" and state == "done":      # with any planned step it turned out not to need
+            self.finished |= {k for k in self.planned if k[0] == unit}
         self._emit("part", n=p["n"], of=len(self.parts), kind=kind, unit=unit, title=p["title"], state=state)
 
     @_locked
@@ -114,6 +124,7 @@ class Meter:
             s["items"] = {}
         elif state == "done":
             s["took"] = self.clock() - s.get("t0", self.clock())
+            self.finished |= self.planned & {(unit, n)}
         extra = {} if seconds is None else {"seconds": round(seconds, 1)}
         self._emit("step", part=p["n"], n=n, of=p.get("total") or len(p["steps"]), what=s["what"], state=state,
                    **extra)
@@ -161,9 +172,8 @@ class Meter:
             return 0.0
         done = sum(d for d, _ in s["items"].values())
         total = sum(t for _, t in s["items"].values())
-        if total:
-            return min(done / total, 0.99)
-        return min((now - s.get("t0", now)) / s["expect"], 0.9)
+        by_time = (now - s.get("t0", now)) / s["expect"]
+        return min(done / total, 2 * by_time, 0.99) if total else min(by_time, 0.9)
 
     def work(self):
         """(work done, all work), in expected seconds."""
@@ -240,7 +250,7 @@ class Meter:
         fraction = self.shown = max(self.shown, done / total if total else 0.0)
         left = self.left()
         self.listener({"event": event, **fields, "fraction": round(fraction, 4), "elapsed": round(elapsed, 1),
-                       "left": None if left is None else round(left)})
+                       "left": None if left is None else round(left), "count": [len(self.finished), len(self.planned)]})
 
     @staticmethod
     def _public(p):

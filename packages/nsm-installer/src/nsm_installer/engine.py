@@ -137,14 +137,28 @@ def _sources(sources, packs, known=()):
     return out
 
 
-def unowned(product, build):
+def unowned(product, build, before=False):
     """Build files no unit installs and the product doesn't ignore (REmix DESIGN #59: a build step writing outside its
-    unit, or an old layout)."""
+    unit, or an old layout). The files of a pack this release leaves out, known by its last build's stamp, aren't among
+    them: they stay, installed by nobody, for a release that has the pack again. before: asked before the build, which
+    takes away or replaces what a listed unit's own stamp names, so those files aren't either."""
     if build is None or not Path(build).is_dir():
         return []
     units = product.units()
-    return sorted(rel for rel in F.walk(build, build)
-                  if not any(u.owns_built(rel) for u in units) and not any(F.matches(p, rel) for p in product.build_ignore))
+    stray = [rel for rel in F.walk(build, build)
+             if not any(u.owns_built(rel) for u in units) and not any(F.matches(p, rel) for p in product.build_ignore)]
+    if not stray:
+        return []
+    listed = {u.id for u in units}
+    known = set().union(*(files for uid, files in steps.stamped_files(build).items() if before or uid not in listed))
+    return sorted(set(stray) - known)
+
+
+def _no_strays(product, build, before=False):
+    if stray := unowned(product, build, before):
+        raise InstallError(CONFLICT, f"{len(stray)} files in {build} belong to no unit (e.g. {stray[0]}): a build step "
+                                     "wrote outside its unit's folders, or the build is an old layout. Rebuild into a "
+                                     "fresh folder. Nothing was written.", files=stray)
 
 
 # ------------------------------------------------------------------ installing one unit
@@ -448,15 +462,14 @@ def _build_and_install(product, game, build, todo, builds, ctxs, present, found,
     for uid in builds:
         log(f"{uid}: building {product.unit(uid).title} from your games")
     if builds:
+        _no_strays(product, build, before=True)
         building.build_units([ctxs[uid] for uid in builds], log, meter=meter, cancel=cancel)
     if not dry_run:
         todo = todo + _followers(product, game, build, todo, present, found, log, cancel)
     present = game.installed() if builds else present
     wanted = [u.id for u in todo]
-    if any(u.built_roots() for u in todo) and (stray := unowned(product, build)):
-        raise InstallError(CONFLICT, f"{len(stray)} files in {build} belong to no unit (e.g. {stray[0]}): a build step "
-                                     "wrote outside its unit's folders, or the build is an old layout. Rebuild into a "
-                                     "fresh folder. Nothing was written.", files=stray)
+    if any(u.built_roots() for u in todo):
+        _no_strays(product, build)
     # what each unit writes, and what is in the way
     plan, conflicts = {}, {}
     going = {r["unit"] for r in removals}

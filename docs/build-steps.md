@@ -94,7 +94,8 @@ other line is the step's log. Unknown keys are ignored.
 | `@@nsm {"wrote": ["cache/rows.json"]}` | Files it wrote in the product's own folder (a cache, a generated file) and reads as well: changed by the step, so not an edit made during the build. `trace` reports them. |
 
 Print `items` and `tick` only when `NSM_PROGRESS` is set, so a hand run's output stays clean. A step that prints no
-items moves the bar by its time against its expected time.
+items moves the bar by its time against its expected time. One that prints them moves it by the smaller of its items'
+share and twice its time's share, so items named late, or a last kind of item still to come, don't put the bar ahead.
 
 ### From C#
 
